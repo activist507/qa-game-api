@@ -1,0 +1,50 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| Time Bank game rules
+|--------------------------------------------------------------------------
+| Every number that shapes how the game feels lives here, so balancing the
+| game never needs a code change. Times are in milliseconds. Arrays keyed
+| 1/2/3 are easy/medium/hard.
+*/
+
+return [
+    // A round starts with this much time and ends when the bank hits zero.
+    'initial_bank_ms' => 60_000,
+
+    // Banked time can never exceed this, so a round cannot run forever.
+    'max_bank_ms' => 90_000,
+
+    // Time added for a correct answer, by difficulty.
+    'bonus_ms' => [1 => 2_000, 2 => 3_500, 3 => 5_000],
+
+    // Time lost for a wrong answer.
+    'penalty_ms' => 3_000,
+
+    // Base points for a correct answer, by difficulty.
+    'points' => [1 => 10, 2 => 20, 3 => 30],
+
+    // Combo: the multiplier goes up by 1 for every `combo_step` correct answers in a row, to a cap.
+    'combo_step' => 3,
+    'max_multiplier' => 5,
+
+    // Final stretch: if the bank is at or below this when a correct answer lands, points are doubled.
+    'sudden_death_ms' => 10_000,
+
+    // Network allowance: an answer arriving this late after time-up is still accepted.
+    'grace_ms' => 500,
+
+    // Answers faster than this are flagged for review (not rejected).
+    'min_human_response_ms' => 400,
+
+    // Difficulty ramps with the number of correct answers in the round.
+    'medium_from' => 5,
+    'hard_from' => 12,
+
+    // Hard cap on questions per round.
+    'max_questions' => 150,
+
+    // Points awarded to the player's balance = round score / this. XP awarded = round score.
+    'points_divisor' => 10,
+];
