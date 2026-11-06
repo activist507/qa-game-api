@@ -47,4 +47,43 @@ return [
 
     // Points awarded to the player's balance = round score / this. XP awarded = round score.
     'points_divisor' => 10,
+
+    /*
+    |--------------------------------------------------------------------------
+    | 1v1 duels
+    |--------------------------------------------------------------------------
+    */
+    'duel' => [
+        // Each player's own Time Bank in a duel.
+        'initial_bank_ms' => 45_000,
+
+        // Pause between the match being made and both clocks starting.
+        'countdown_ms' => 5_000,
+
+        // Nobody can stall: the whole duel ends this long after it starts.
+        'max_duration_ms' => 120_000,
+
+        // Questions per difficulty (1/2/3), asked easy to hard, same for both players.
+        'sequence' => [1 => 12, 2 => 24, 3 => 24],
+
+        // A category needs at least this many live questions to host a duel.
+        'min_questions' => 10,
+
+        // Rating: everyone starts at start_rating; K controls how far one result moves it.
+        'start_rating' => 1000,
+        'elo_k' => 32,
+
+        // Matchmaking: players match when their ratings are within a window that
+        // starts at window_base and widens by window_step every window_step_seconds waited.
+        'window_base' => 150,
+        'window_step' => 50,
+        'window_step_seconds' => 5,
+
+        // A queued player who has not polled for this long is assumed gone.
+        'stale_after_seconds' => 8,
+
+        // Extra reward for winning, on top of the score-based XP and points.
+        'win_bonus_xp' => 25,
+        'win_bonus_points' => 5,
+    ],
 ];

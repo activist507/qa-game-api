@@ -25,6 +25,7 @@ class AuthController extends Controller
             'password' => ['required', 'confirmed', Password::min(8)],
         ]);
 
+        // refresh() loads the database defaults (xp 0, level 1, points 0) into the model.
         $user = User::create($data)->refresh();
 
         return response()->json([

@@ -65,5 +65,7 @@ class GameSessionController extends Controller
     {
         // 404 rather than 403, so other players' round ids are not even confirmed to exist.
         abort_unless((int) $session->user_id === (int) $request->user()->id, 404);
+        // Duel runs are played through /api/duels, never the solo endpoints.
+        abort_if($session->duel_id !== null, 404);
     }
 }

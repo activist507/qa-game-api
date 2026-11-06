@@ -1,58 +1,159 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# QuizRush API
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+The Laravel backend for the Q&A game. It owns everything that must not be trusted to a browser: the question bank, the clock, scoring, XP and points. The React app lives in the [web repo](../qa-game-web).
 
-## About Laravel
+Players pick a category and race a **time bank**: each right answer adds time and builds a combo, each wrong one costs time, and the round ends when the bank hits zero. Launch is points-only; there is no wallet or payment code.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Requirements
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+- PHP 8.3 or newer and Composer
+- SQLite (default, nothing to install) or MySQL / PostgreSQL
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
-
-## Learning Laravel
-
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+## Quick start
 
 ```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+composer install
+cp .env.example .env
+php artisan key:generate
+php artisan migrate --seed       # tables, 3 categories, 15 starter questions
+php artisan serve                # http://localhost:8000
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Run the tests with `php artisan test`. GitHub Actions runs them on every push and pull request.
 
-## Contributing
+To open the question review screen, register a player in the app, then:
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+```bash
+php artisan admin:make you@example.com
+```
 
-## Code of Conduct
+## Questions
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+The bank lives in the database. Import files with:
 
-## Security Vulnerabilities
+```bash
+php artisan questions:import database/question-bank/crypto.json --source=own --draft
+php artisan questions:import opentdb.json --category=general-knowledge --source=import --draft
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+- `--draft` imports questions unpublished, so nothing reaches players until an admin approves it on the review screen (`/admin` in the web app).
+- Two file shapes are accepted: our own (`category`, `difficulty`, `question`, `correct`, `incorrect[]`, optional `explanation`) and the Open Trivia DB format.
+- Duplicate questions are skipped, and bad rows are reported without stopping the rest.
+- Drafts and rejected questions are never served. Only published ones are.
 
-## License
+Put your question files in `database/question-bank/` and import them from there. Category must be one of `general-knowledge`, `crypto` or `football`, and difficulty one of `easy`, `medium` or `hard`.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Questions imported from Open Trivia DB are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Credit them somewhere players can see, and keep them tagged `import` (the importer does this) so they can be told apart from your own.
+
+## API
+
+Send the token as `Authorization: Bearer <token>`. Errors are JSON: validation failures use Laravel's `errors` object; game errors use `{ "error": "<code>", "message": "..." }`.
+
+| Endpoint | Auth | Purpose |
+|---|---|---|
+| `POST /api/auth/register` | none | Create a player, returns a token |
+| `POST /api/auth/login` | none (10 per minute) | Returns a token |
+| `POST /api/auth/logout` | token | Revoke the current token |
+| `GET /api/me` | token | Current player: xp, level, points, is_admin |
+| `GET /api/categories` | none | Categories with live question counts |
+| `POST /api/sessions/start` | token | Begin a round in a category |
+| `GET /api/sessions/active` | token | Resume the round in progress, or `null` |
+| `POST /api/sessions/{id}/answer` | token | Submit an answer, get the result and next question |
+| `POST /api/sessions/{id}/finish` | token | Leave early; score so far is kept |
+| `GET /api/admin/stats` | admin | Question counts per category and status |
+| `GET /api/admin/questions` | admin | List and filter (`status`, `category`, `difficulty`, `search`, `page`) |
+| `PATCH /api/admin/questions/{id}` | admin | Edit text, difficulty, explanation, options, status |
+| `POST /api/admin/questions/bulk-status` | admin | Approve, reject or restore many at once |
+
+## Game rules
+
+Every number is in `config/game.php`, so balancing needs no code change.
+
+- A round starts with a 60s bank and ends at zero.
+- Correct: +2s, +3.5s or +5s by difficulty, and 10, 20 or 30 base points. Wrong: -3s and the combo resets.
+- Combo: the multiplier rises by 1 for every 3 correct in a row, up to x5.
+- In the final 10 seconds, correct answers score double.
+- Difficulty rises with correct answers: medium from 5, hard from 12.
+- A round ends on time-up, quitting, answering every question in the category, or 150 questions.
+- On finish: XP equals the score, points equal the score divided by 10, and level n needs 100 x (n-1)^2 XP.
+
+How it is protected:
+
+- One question at a time, and the response never says which option is right until after answering.
+- The server owns the clock and ignores client time. A 500ms allowance covers network delay.
+- A question can be answered once per round; replays and options from other questions are rejected.
+- Answers faster than 400ms are flagged in `session_answers.flagged` for review.
+- One active round per player, and payout happens exactly once inside a locked transaction.
+
+## Configuration
+
+Standard Laravel `.env` settings, plus:
+
+| Variable | Purpose |
+|---|---|
+| `CORS_ALLOWED_ORIGINS` | Addresses allowed to call the API from a browser, comma separated, no trailing slash. Default `http://localhost:5173`. Required in production. |
+
+## Deploying
+
+On any host (for example Laravel Cloud):
+
+```bash
+composer install --no-dev --optimize-autoloader
+php artisan migrate --force
+```
+
+Set `APP_ENV=production`, `APP_DEBUG=false`, a real `APP_KEY`, the database settings, and `CORS_ALLOWED_ORIGINS` to the web app's address.
+
+**Seed carefully.** `php artisan migrate --seed` also loads 15 starter questions meant for development. In production, create only the categories:
+
+```bash
+php artisan db:seed --class=CategorySeeder --force
+```
+
+then import and approve your real questions.
+
+## 1v1 duels
+
+Players pick a category and join a queue. The server pairs players with similar ratings (a window that starts at 150 points and widens by 50 every 5 seconds of waiting), gives both the same questions in the same order, and runs a separate Time Bank for each. Higher score wins, correct answers break ties. Elo ratings move (K=32) and the winner gets a bonus. All numbers are in the `duel` section of `config/game.php`.
+
+Endpoints (all need a token): `POST /api/duels/queue`, `DELETE /api/duels/queue`, `GET /api/duels/active`, `GET /api/duels/{id}`, `POST /api/duels/{id}/answer`, `POST /api/duels/{id}/leave`.
+
+**Duels work with no extra setup.** The web app polls `GET /api/duels/active` and `GET /api/duels/{id}` about every 1.2 seconds, which also keeps matchmaking moving. Run the migrations and you are done.
+
+### Optional: instant updates with Reverb
+
+WebSockets only make duels feel faster (the opponent's score appears immediately instead of within a second). If they are not set up, nothing breaks.
+
+```bash
+php artisan install:broadcasting      # choose Reverb; this creates config/broadcasting.php and config/reverb.php
+php artisan reverb:start              # run this as a long-lived process on the server
+```
+
+1. `install:broadcasting` may overwrite `routes/channels.php`. Keep the `duel.{id}` channel from this repo (it only lets the two players listen).
+2. Players log in with bearer tokens, so the channel auth route must accept them. In `bootstrap/app.php`, register broadcasting like this:
+
+```php
+->withBroadcasting(
+    __DIR__.'/../routes/channels.php',
+    ['prefix' => 'api', 'middleware' => ['api', 'auth:sanctum']],
+)
+```
+
+3. Set `BROADCAST_CONNECTION=reverb` and the `REVERB_*` values in `.env`.
+4. In the web app set `VITE_REVERB_APP_KEY`, `VITE_REVERB_HOST`, `VITE_REVERB_PORT` and `VITE_REVERB_SCHEME` (see its `.env.example`) and rebuild.
+
+The socket carries no game data, only a "something changed" nudge; the web app then fetches its own view from the API, so a player can never receive the opponent's question through it.
+
+## Layout
+
+```
+app/Services/GameEngine.php          all round rules
+app/Services/DuelEngine.php          matchmaking, duels, ratings
+app/Services/QuestionImporter.php    question file import
+app/Http/Controllers/Api/            auth, categories, sessions, duels, admin
+app/Http/Middleware/EnsureAdmin.php  admin-only guard
+config/game.php                      every game number
+config/cors.php                      cross-origin settings
+database/question-bank/              your question files to import
+tests/Feature/                       auth, importer, game, duels, admin
+```

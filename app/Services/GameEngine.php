@@ -6,6 +6,7 @@ use App\Enums\EndReason;
 use App\Enums\SessionStatus;
 use App\Exceptions\GameException;
 use App\Models\Category;
+use App\Models\Duel;
 use App\Models\GameSession;
 use App\Models\Question;
 use App\Models\QuestionOption;
@@ -26,11 +27,17 @@ class GameEngine
 
     public function start(User $user, Category $category): GameSession
     {
+        // Checked before any locks are taken: duel code locks the duel and then the user.
+        if (app(DuelEngine::class)->activeDuelFor($user)) {
+            throw new GameException('duel_in_progress', 'Finish your duel before starting a solo round.', 409);
+        }
+
         return DB::transaction(function () use ($user, $category) {
             // Serialise concurrent "start" calls from the same player.
             User::whereKey($user->id)->lockForUpdate()->first();
 
             $active = GameSession::where('user_id', $user->id)
+                ->whereNull('duel_id')
                 ->where('status', SessionStatus::Active->value)
                 ->lockForUpdate()
                 ->first();
@@ -71,6 +78,7 @@ class GameEngine
     {
         return DB::transaction(function () use ($user) {
             $session = GameSession::where('user_id', $user->id)
+                ->whereNull('duel_id')
                 ->where('status', SessionStatus::Active->value)
                 ->lockForUpdate()
                 ->first();
@@ -106,9 +114,13 @@ class GameEngine
                 throw new GameException('invalid_option', 'That option does not belong to this question.', 422);
             }
 
+            if ($session->duel_id && $this->nowMs() < (int) Duel::whereKey($session->duel_id)->value('starts_at_ms')) {
+                throw new GameException('not_started', 'The duel has not started yet.', 409);
+            }
+
             // The server's clock decides how long the player took.
             $elapsed = max(0, $this->nowMs() - (int) $session->question_issued_at_ms);
-            $remaining = (int) $session->time_bank_ms - $elapsed;
+            $remaining = $this->remainingMs($session); // also honours a duel's hard deadline
 
             if ($remaining < -config('game.grace_ms')) {
                 // Time ran out before this answer arrived. It does not count.
@@ -208,7 +220,12 @@ class GameEngine
     {
         $question = null;
 
-        if ($session->status === SessionStatus::Active && $session->current_question_id) {
+        // In a duel the question stays hidden until the shared countdown ends.
+        $startsIn = $session->duel_id
+            ? max(0, (int) Duel::whereKey($session->duel_id)->value('starts_at_ms') - $this->nowMs())
+            : null;
+
+        if ($session->status === SessionStatus::Active && $session->current_question_id && ! $startsIn) {
             $q = Question::findOrFail($session->current_question_id);
             $options = QuestionOption::whereIn('id', $session->current_option_order)->get()->keyBy('id');
 
@@ -240,7 +257,7 @@ class GameEngine
             'question' => $question,
             'xp_awarded' => (int) $session->xp_awarded,
             'points_awarded' => (int) $session->points_awarded,
-        ];
+        ] + ($session->duel_id ? ['duel_id' => (int) $session->duel_id, 'starts_in_ms' => $startsIn] : []);
     }
 
     // ------------------------------------------------------------------
@@ -248,8 +265,12 @@ class GameEngine
     // ------------------------------------------------------------------
 
     /** Picks the next unseen question, shuffles its options and starts its clock. */
-    private function issueNext(GameSession $session): bool
+    public function issueNext(GameSession $session): bool
     {
+        if ($session->duel_id) {
+            return $this->issueNextInDuel($session);
+        }
+
         $asked = SessionAnswer::where('game_session_id', $session->id)->pluck('question_id');
 
         foreach ($this->difficultyPreference((int) $session->correct_count) as $difficulty) {
@@ -278,6 +299,29 @@ class GameEngine
         return false;
     }
 
+    /** In a duel the questions are fixed: the Nth answer unlocks the Nth question of the shared list. */
+    private function issueNextInDuel(GameSession $session): bool
+    {
+        $duel = Duel::findOrFail($session->duel_id);
+        $ids = $duel->question_ids;
+        $index = (int) $session->correct_count + (int) $session->wrong_count;
+
+        if (! isset($ids[$index])) {
+            return false;
+        }
+
+        $order = QuestionOption::where('question_id', $ids[$index])->pluck('id')->map(fn ($id) => (int) $id)->all();
+        shuffle($order); // each player sees their own option order
+
+        $session->current_question_id = $ids[$index];
+        $session->current_option_order = $order;
+        // The first question's clock starts when the countdown ends, not when it was issued.
+        $session->question_issued_at_ms = max($this->nowMs(), (int) $duel->starts_at_ms);
+        $session->save();
+
+        return true;
+    }
+
     /**
      * Difficulties to try, best fit first. The target rises with correct answers;
      * if the category has run out at that level we fall back to the nearest one.
@@ -300,13 +344,15 @@ class GameEngine
     }
 
     /** Closes a round and pays out. Safe to call twice: it only ever pays once. */
-    private function finish(GameSession $session, EndReason $reason): void
+    public function finish(GameSession $session, EndReason $reason): void
     {
         if ($session->status === SessionStatus::Finished) {
             return;
         }
 
-        $xp = (int) $session->score;
+        // A duel pays out once, when both players are done and the result is known.
+        $inDuel = $session->duel_id !== null;
+        $xp = $inDuel ? 0 : (int) $session->score;
         $points = intdiv($xp, config('game.points_divisor'));
 
         $session->status = SessionStatus::Finished;
@@ -319,6 +365,12 @@ class GameEngine
         $session->points_awarded = $points;
         $session->save();
 
+        if ($inDuel) {
+            app(DuelEngine::class)->settleIfComplete((int) $session->duel_id);
+
+            return;
+        }
+
         $user = User::whereKey($session->user_id)->lockForUpdate()->firstOrFail();
         $user->xp += $xp;
         $user->points += $points;
@@ -327,7 +379,7 @@ class GameEngine
     }
 
     /** Level n needs 100 * (n-1)^2 XP: 0, 100, 400, 900, 1600... */
-    private function levelFor(int $xp): int
+    public function levelFor(int $xp): int
     {
         return 1 + (int) floor(sqrt($xp / 100));
     }
@@ -337,12 +389,28 @@ class GameEngine
         return min(config('game.max_multiplier'), 1 + intdiv($streak, config('game.combo_step')));
     }
 
-    private function remainingMs(GameSession $session): int
+    /** Milliseconds left on the player's clock. Before a duel starts this is the full bank. */
+    public function remainingMs(GameSession $session): int
     {
-        return (int) $session->time_bank_ms - ($this->nowMs() - (int) $session->question_issued_at_ms);
+        $now = $this->nowMs();
+        $remaining = (int) $session->time_bank_ms - max(0, $now - (int) $session->question_issued_at_ms);
+
+        if ($session->deadline_ms) {
+            $remaining = min($remaining, (int) $session->deadline_ms - $now);
+        }
+
+        return $remaining;
     }
 
-    private function nowMs(): int
+    /** Ends a run whose clock has run out. Used when a duel is polled and nobody has answered for a while. */
+    public function expireIfOutOfTime(GameSession $session): void
+    {
+        if ($session->status === SessionStatus::Active && $this->remainingMs($session) <= 0) {
+            $this->finish($session, EndReason::TimeUp);
+        }
+    }
+
+    public function nowMs(): int
     {
         return (int) round(now()->getPreciseTimestamp(3));
     }
