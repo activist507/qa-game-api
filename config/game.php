@@ -86,4 +86,41 @@ return [
         'win_bonus_xp' => 25,
         'win_bonus_points' => 5,
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Tournaments
+    |--------------------------------------------------------------------------
+    | One daily, one weekly and one monthly tournament are open at any time. Each
+    | uses one category (rotating every period) and one fixed question list, so
+    | everyone faces exactly the same questions. A player's best attempt counts.
+    */
+    'tournament' => [
+        // Periods start and end at midnight in this time zone (weeks start on Monday).
+        'timezone' => env('TOURNAMENT_TIMEZONE', 'Africa/Lagos'),
+
+        'types' => [
+            'daily' => ['name' => 'Daily Rush', 'max_attempts' => 3, 'prize_pool' => 500, 'offset' => 0],
+            'weekly' => ['name' => 'Weekly Showdown', 'max_attempts' => 5, 'prize_pool' => 3_000, 'offset' => 1],
+            'monthly' => ['name' => 'Monthly Championship', 'max_attempts' => 10, 'prize_pool' => 10_000, 'offset' => 2],
+        ],
+
+        // Questions per difficulty (1/2/3), asked easy to hard.
+        'sequence' => [1 => 15, 2 => 20, 3 => 20],
+
+        // A category needs at least this many live questions to host a tournament.
+        'min_questions' => 20,
+
+        // Percent of the prize pool for 1st, 2nd, 3rd... If fewer players placed than there
+        // are shares, the shares of those who did are scaled up to use the whole pool.
+        'prize_shares' => [30, 20, 12, 8, 6, 5, 5, 5, 5, 4],
+
+        // Fewer scoring players than this and no prizes are paid (stops one person farming a pool).
+        'min_entrants' => 3,
+
+        // Wait this long after the end before settling, so last answers still in flight are counted.
+        'settle_delay_seconds' => 5,
+
+        'leaderboard_size' => 25,
+    ],
 ];

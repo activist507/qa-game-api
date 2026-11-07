@@ -11,6 +11,7 @@ use App\Models\GameSession;
 use App\Models\Question;
 use App\Models\QuestionOption;
 use App\Models\SessionAnswer;
+use App\Models\Tournament;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
@@ -25,14 +26,14 @@ class GameEngine
     // Starting and resuming
     // ------------------------------------------------------------------
 
-    public function start(User $user, Category $category): GameSession
+    public function start(User $user, Category $category, ?Tournament $tournament = null): GameSession
     {
         // Checked before any locks are taken: duel code locks the duel and then the user.
         if (app(DuelEngine::class)->activeDuelFor($user)) {
             throw new GameException('duel_in_progress', 'Finish your duel before starting a solo round.', 409);
         }
 
-        return DB::transaction(function () use ($user, $category) {
+        return DB::transaction(function () use ($user, $category, $tournament) {
             // Serialise concurrent "start" calls from the same player.
             User::whereKey($user->id)->lockForUpdate()->first();
 
@@ -56,12 +57,20 @@ class GameEngine
                 $this->finish($active, EndReason::TimeUp);
             }
 
+            if ($tournament) {
+                // Uses up one of the player's attempts; throws if there are none left.
+                app(TournamentService::class)->claimAttempt($user, $tournament);
+            }
+
             $session = GameSession::create([
                 'user_id' => $user->id,
                 'category_id' => $category->id,
                 'status' => SessionStatus::Active->value,
                 'time_bank_ms' => config('game.initial_bank_ms'),
                 'started_at' => now(),
+                // A tournament round can never outlast the tournament.
+                'tournament_id' => $tournament?->id,
+                'deadline_ms' => $tournament ? (int) round($tournament->ends_at->getPreciseTimestamp(3)) : null,
             ]);
 
             if (! $this->issueNext($session)) {
@@ -257,7 +266,8 @@ class GameEngine
             'question' => $question,
             'xp_awarded' => (int) $session->xp_awarded,
             'points_awarded' => (int) $session->points_awarded,
-        ] + ($session->duel_id ? ['duel_id' => (int) $session->duel_id, 'starts_in_ms' => $startsIn] : []);
+        ] + ($session->duel_id ? ['duel_id' => (int) $session->duel_id, 'starts_in_ms' => $startsIn] : [])
+          + ($session->tournament_id ? ['tournament_id' => (int) $session->tournament_id] : []);
     }
 
     // ------------------------------------------------------------------
@@ -269,6 +279,9 @@ class GameEngine
     {
         if ($session->duel_id) {
             return $this->issueNextInDuel($session);
+        }
+        if ($session->tournament_id) {
+            return $this->issueNextInTournament($session);
         }
 
         $asked = SessionAnswer::where('game_session_id', $session->id)->pluck('question_id');
@@ -297,6 +310,27 @@ class GameEngine
         }
 
         return false;
+    }
+
+    /** In a tournament everyone gets the same list: the Nth answer unlocks the Nth question. */
+    private function issueNextInTournament(GameSession $session): bool
+    {
+        $ids = Tournament::findOrFail($session->tournament_id)->question_ids;
+        $index = (int) $session->correct_count + (int) $session->wrong_count;
+
+        if (! isset($ids[$index])) {
+            return false;
+        }
+
+        $order = QuestionOption::where('question_id', $ids[$index])->pluck('id')->map(fn ($id) => (int) $id)->all();
+        shuffle($order);
+
+        $session->current_question_id = $ids[$index];
+        $session->current_option_order = $order;
+        $session->question_issued_at_ms = $this->nowMs();
+        $session->save();
+
+        return true;
     }
 
     /** In a duel the questions are fixed: the Nth answer unlocks the Nth question of the shared list. */
@@ -353,7 +387,8 @@ class GameEngine
         // A duel pays out once, when both players are done and the result is known.
         $inDuel = $session->duel_id !== null;
         $xp = $inDuel ? 0 : (int) $session->score;
-        $points = intdiv($xp, config('game.points_divisor'));
+        // Tournament rounds earn XP; points come from the prize pool, so they cannot be farmed by replaying.
+        $points = $session->tournament_id ? 0 : intdiv($xp, config('game.points_divisor'));
 
         $session->status = SessionStatus::Finished;
         $session->end_reason = $reason;
@@ -376,6 +411,10 @@ class GameEngine
         $user->points += $points;
         $user->level = $this->levelFor($user->xp);
         $user->save();
+
+        if ($session->tournament_id) {
+            app(TournamentService::class)->recordAttempt($session);
+        }
     }
 
     /** Level n needs 100 * (n-1)^2 XP: 0, 100, 400, 900, 1600... */

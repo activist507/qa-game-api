@@ -85,6 +85,8 @@ class AuthTest extends TestCase
         $this->getJson('/api/admin/questions')->assertUnauthorized();
         $this->postJson('/api/duels/queue', ['category' => 'football'])->assertUnauthorized();
         $this->getJson('/api/duels/active')->assertUnauthorized();
+        $this->getJson('/api/tournaments')->assertUnauthorized();
+        $this->postJson('/api/tournaments/1/play')->assertUnauthorized();
     }
 
     public function test_me_returns_the_current_user(): void

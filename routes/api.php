@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\DuelController;
 use App\Http\Controllers\Api\GameSessionController;
+use App\Http\Controllers\Api\TournamentController;
 use App\Http\Middleware\EnsureAdmin;
 use Illuminate\Support\Facades\Route;
 
@@ -24,6 +25,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('active', [GameSessionController::class, 'active']);
         Route::post('{session}/answer', [GameSessionController::class, 'answer']);
         Route::post('{session}/finish', [GameSessionController::class, 'finish']);
+    });
+
+    Route::prefix('tournaments')->middleware('throttle:120,1')->group(function () {
+        Route::get('/', [TournamentController::class, 'index']);
+        Route::get('{tournament}', [TournamentController::class, 'show'])->whereNumber('tournament');
+        Route::post('{tournament}/play', [TournamentController::class, 'play'])->whereNumber('tournament');
     });
 
     Route::prefix('duels')->middleware('throttle:240,1')->group(function () {

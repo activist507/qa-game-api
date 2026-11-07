@@ -144,16 +144,33 @@ php artisan reverb:start              # run this as a long-lived process on the 
 
 The socket carries no game data, only a "something changed" nudge; the web app then fetches its own view from the API, so a player can never receive the opponent's question through it.
 
+## Tournaments
+
+A daily, a weekly and a monthly tournament are open at all times. Each runs on one category that rotates every period (so each board has the whole player base on it), with one fixed list of questions that everyone gets in the same order. Players have a limited number of attempts (3, 5 and 10), the best attempt counts, and ties go to whoever reached the score first. When a tournament ends, the prize pool (in points) is split by rank among the top 10. Nothing is paid unless at least 3 players scored, which stops one person farming a pool. Tournament rounds earn XP but no points of their own. Periods start at midnight in `TOURNAMENT_TIMEZONE` (default `Africa/Lagos`, weeks start Monday). Pools, attempts and shares are in the `tournament` section of `config/game.php`.
+
+Endpoints (token needed): `GET /api/tournaments`, `GET /api/tournaments/{id}` (with leaderboard), `POST /api/tournaments/{id}/play` (starts an attempt; the round is then played through the normal `/api/sessions/{id}/answer` endpoints).
+
+**No scheduler is required.** Opening and closing happen the first time anyone loads the tournaments, so everything works after `php artisan migrate`. To also pay prizes on time when nobody is online, add this to `routes/console.php` and run the Laravel scheduler (`* * * * * php artisan schedule:run`, or `php artisan schedule:work` locally):
+
+```php
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('tournaments:tick')->everyMinute();
+```
+
+A category needs at least 20 live questions to host a tournament.
+
 ## Layout
 
 ```
 app/Services/GameEngine.php          all round rules
 app/Services/DuelEngine.php          matchmaking, duels, ratings
+app/Services/TournamentService.php   tournaments, ranking, prizes
 app/Services/QuestionImporter.php    question file import
-app/Http/Controllers/Api/            auth, categories, sessions, duels, admin
+app/Http/Controllers/Api/            auth, categories, sessions, duels, tournaments, admin
 app/Http/Middleware/EnsureAdmin.php  admin-only guard
 config/game.php                      every game number
 config/cors.php                      cross-origin settings
 database/question-bank/              your question files to import
-tests/Feature/                       auth, importer, game, duels, admin
+tests/Feature/                       auth, importer, game, duels, tournaments, admin
 ```
