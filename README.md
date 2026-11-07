@@ -160,19 +160,30 @@ Schedule::command('tournaments:tick')->everyMinute();
 
 A category needs at least 20 live questions to host a tournament.
 
+## Daily quests and streaks
+
+Each player gets 3 quests a day, drawn from a pool in `config/game.php` (answer 20 questions, get 15 right, finish 3 rounds, a 6-answer combo, score 250 in one round, play a duel, play a tournament attempt). The set is stable for the day and changes at midnight in `GAME_TIMEZONE` (defaults to `TOURNAMENT_TIMEZONE`, then `Africa/Lagos`). Rewards are points, claimed by the player, and claiming all three adds a completion bonus. Unclaimed quests expire at midnight.
+
+The **streak** counts consecutive days with at least one finished round. A round only counts if the player answered at least 3 questions (`quests.min_answers`), so opening and instantly quitting earns nothing. Bonus points are paid at 3, 7, 14 and 30 days, then every 30 days. Missing a day resets the streak; the best streak is kept.
+
+Progress is added once when a round ends (solo, tournament attempt or duel), not on every answer, so answering stays fast. Nothing needs a scheduler: a player's quests are created the first time they are asked for.
+
+Endpoints (token needed): `GET /api/quests` (today's quests and the streak), `POST /api/quests/{id}/claim`.
+
 ## Layout
 
 ```
 app/Services/GameEngine.php          all round rules
 app/Services/DuelEngine.php          matchmaking, duels, ratings
 app/Services/TournamentService.php   tournaments, ranking, prizes
+app/Services/QuestService.php        daily quests, streaks
 app/Services/QuestionImporter.php    question file import
-app/Http/Controllers/Api/            auth, categories, sessions, duels, tournaments, admin
+app/Http/Controllers/Api/            auth, categories, sessions, duels, tournaments, quests, admin
 app/Http/Middleware/EnsureAdmin.php  admin-only guard
 config/game.php                      every game number
 config/cors.php                      cross-origin settings
 database/question-bank/              your question files to import
-tests/Feature/                       auth, accounts, importer, game, duels, tournaments, admin
+tests/Feature/                       auth, accounts, importer, game, duels, tournaments, quests, admin
 ```
 
 ## Going live: accounts and email

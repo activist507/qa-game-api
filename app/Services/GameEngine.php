@@ -410,6 +410,7 @@ class GameEngine
         $user->xp += $xp;
         $user->points += $points;
         $user->level = $this->levelFor($user->xp);
+        app(QuestService::class)->recordRound($user, $session); // quests and streak; may add milestone points
         $user->save();
 
         if ($session->tournament_id) {

@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\DuelController;
 use App\Http\Controllers\Api\GameSessionController;
+use App\Http\Controllers\Api\QuestController;
 use App\Http\Controllers\Api\TournamentController;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\RequireVerifiedEmail;
@@ -30,6 +31,11 @@ Route::get('categories', [CategoryController::class, 'index']);
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('me', [AuthController::class, 'me']);
+
+    Route::prefix('quests')->middleware('throttle:60,1')->group(function () {
+        Route::get('/', [QuestController::class, 'index']);
+        Route::post('{quest}/claim', [QuestController::class, 'claim'])->whereNumber('quest');
+    });
 
     Route::prefix('sessions')->middleware('throttle:120,1')->group(function () {
         Route::post('start', [GameSessionController::class, 'start']);

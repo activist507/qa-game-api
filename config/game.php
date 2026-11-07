@@ -136,4 +136,44 @@ return [
 
         'leaderboard_size' => 25,
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Daily quests and streaks
+    |--------------------------------------------------------------------------
+    | Every player gets a few small goals each day and a streak for playing on
+    | consecutive days. Rewards are points. Progress is added when a round ends.
+    */
+    'quests' => [
+        // The day rolls over at midnight in this time zone.
+        'timezone' => env('GAME_TIMEZONE', env('TOURNAMENT_TIMEZONE', 'Africa/Lagos')),
+
+        // How many quests a player gets each day, drawn from the pool below.
+        'per_day' => 3,
+
+        // A round only counts (for quests and the streak) if the player answered at least this many
+        // questions, so opening and instantly quitting a round earns nothing.
+        'min_answers' => 3,
+
+        // Extra points for claiming every quest of the day.
+        'complete_bonus' => 25,
+
+        // metric: answers, correct, rounds, duels and tournaments add up over the day;
+        //         combo (best run of right answers) and score (best single round) keep the best.
+        'pool' => [
+            'answers' => ['metric' => 'answers', 'target' => 20, 'reward' => 10, 'title' => 'Answer {target} questions'],
+            'correct' => ['metric' => 'correct', 'target' => 15, 'reward' => 15, 'title' => 'Get {target} answers right'],
+            'rounds' => ['metric' => 'rounds', 'target' => 3, 'reward' => 10, 'title' => 'Finish {target} rounds'],
+            'combo' => ['metric' => 'combo', 'target' => 6, 'reward' => 20, 'title' => 'Get {target} right in a row'],
+            'score' => ['metric' => 'score', 'target' => 250, 'reward' => 25, 'title' => 'Score {target} in one round'],
+            'duel' => ['metric' => 'duels', 'target' => 1, 'reward' => 25, 'title' => 'Play a 1v1 duel'],
+            'tournament' => ['metric' => 'tournaments', 'target' => 1, 'reward' => 15, 'title' => 'Play a tournament attempt'],
+        ],
+
+        // One-off bonus points the day the streak reaches this many days, and again every
+        // `streak_repeat_every` days after the last milestone.
+        'streak_milestones' => [3 => 15, 7 => 50, 14 => 120, 30 => 300],
+        'streak_repeat_every' => 30,
+        'streak_repeat_bonus' => 300,
+    ],
 ];
