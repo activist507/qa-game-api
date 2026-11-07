@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Category;
+use App\Models\Tournament;
 use App\Models\User;
 use App\Notifications\ResetPasswordLink;
+use Database\Seeders\CategorySeeder;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\Events\NotificationSending;
@@ -176,7 +179,14 @@ class AccountTest extends TestCase
         $this->postJson('/api/duels/queue', ['category' => 'football'])
             ->assertForbidden()
             ->assertJsonPath('error', 'email_not_verified');
-        $this->postJson('/api/tournaments/1/play')->assertForbidden()->assertJsonPath('error', 'email_not_verified');
+        // A real tournament, because Laravel looks the id up before the route's own checks run.
+        $this->seed(CategorySeeder::class);
+        $tournament = Tournament::create([
+            'type' => 'daily', 'name' => 'Daily Rush', 'category_id' => Category::first()->id,
+            'starts_at' => now()->subHour(), 'ends_at' => now()->addHour(), 'question_ids' => [],
+            'max_attempts' => 3, 'prize_pool' => 500,
+        ]);
+        $this->postJson("/api/tournaments/{$tournament->id}/play")->assertForbidden()->assertJsonPath('error', 'email_not_verified');
 
         // Solo play and browsing stay open.
         $this->getJson('/api/tournaments')->assertOk();
