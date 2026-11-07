@@ -344,6 +344,7 @@ class DuelEngine
             'loss' => $user->duels_lost++,
             default => $user->duels_drawn++,
         };
+        app(QuestService::class)->recordRound($user, $session, duel: true);
         $user->save();
 
         $player->forceFill([
