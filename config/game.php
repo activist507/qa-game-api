@@ -176,4 +176,39 @@ return [
         'streak_repeat_every' => 30,
         'streak_repeat_bonus' => 300,
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Achievements
+    |--------------------------------------------------------------------------
+    | Badges with a one-time points reward, unlocked when a player's number for
+    | the metric reaches the target. Change a title, target or reward here;
+    | never rename a key once players hold it. Metrics: rounds (finished rounds
+    | with at least quests.min_answers answers), correct (all-time right answers),
+    | best_score and best_combo (best single round), level, streak (best daily
+    | streak), duels_won, tournaments (tournament rounds played), quests (claimed).
+    */
+    'achievements' => [
+        'first_round'    => ['title' => 'First steps',      'description' => 'Finish your first round.',               'metric' => 'rounds',       'target' => 1,    'reward' => 5,   'icon' => 'play'],
+        'rounds_10'      => ['title' => 'Warming up',       'description' => 'Finish 10 rounds.',                      'metric' => 'rounds',       'target' => 10,   'reward' => 10,  'icon' => 'play'],
+        'rounds_50'      => ['title' => 'Regular',          'description' => 'Finish 50 rounds.',                      'metric' => 'rounds',       'target' => 50,   'reward' => 25,  'icon' => 'play'],
+        'rounds_250'     => ['title' => 'Veteran',          'description' => 'Finish 250 rounds.',                     'metric' => 'rounds',       'target' => 250,  'reward' => 75,  'icon' => 'play'],
+        'correct_100'    => ['title' => 'Sharp mind',       'description' => 'Give 100 right answers.',                'metric' => 'correct',      'target' => 100,  'reward' => 15,  'icon' => 'target'],
+        'correct_1000'   => ['title' => 'Walking encyclopedia', 'description' => 'Give 1,000 right answers.',          'metric' => 'correct',      'target' => 1000, 'reward' => 60,  'icon' => 'target'],
+        'score_300'      => ['title' => 'On a roll',        'description' => 'Score 300 in one round.',                'metric' => 'best_score',   'target' => 300,  'reward' => 10,  'icon' => 'zap'],
+        'score_600'      => ['title' => 'High scorer',      'description' => 'Score 600 in one round.',                'metric' => 'best_score',   'target' => 600,  'reward' => 25,  'icon' => 'zap'],
+        'score_1000'     => ['title' => 'Off the charts',   'description' => 'Score 1,000 in one round.',              'metric' => 'best_score',   'target' => 1000, 'reward' => 60,  'icon' => 'zap'],
+        'combo_10'       => ['title' => 'Hot hands',        'description' => 'Answer 10 in a row correctly.',          'metric' => 'best_combo',   'target' => 10,   'reward' => 10,  'icon' => 'flame'],
+        'combo_25'       => ['title' => 'Untouchable',      'description' => 'Answer 25 in a row correctly.',          'metric' => 'best_combo',   'target' => 25,   'reward' => 30,  'icon' => 'flame'],
+        'level_5'        => ['title' => 'Rising',           'description' => 'Reach level 5.',                         'metric' => 'level',        'target' => 5,    'reward' => 15,  'icon' => 'trending-up'],
+        'level_10'       => ['title' => 'Seasoned',         'description' => 'Reach level 10.',                        'metric' => 'level',        'target' => 10,   'reward' => 40,  'icon' => 'trending-up'],
+        'streak_3'       => ['title' => 'Habit forming',    'description' => 'Play 3 days in a row.',                  'metric' => 'streak',       'target' => 3,    'reward' => 10,  'icon' => 'calendar'],
+        'streak_7'       => ['title' => 'Week warrior',     'description' => 'Play 7 days in a row.',                  'metric' => 'streak',       'target' => 7,    'reward' => 25,  'icon' => 'calendar'],
+        'streak_30'      => ['title' => 'Unstoppable',      'description' => 'Play 30 days in a row.',                 'metric' => 'streak',       'target' => 30,   'reward' => 100, 'icon' => 'calendar'],
+        'duel_win_1'     => ['title' => 'First blood',      'description' => 'Win a 1v1 duel.',                        'metric' => 'duels_won',    'target' => 1,    'reward' => 10,  'icon' => 'swords'],
+        'duel_win_10'    => ['title' => 'Duelist',          'description' => 'Win 10 duels.',                          'metric' => 'duels_won',    'target' => 10,   'reward' => 40,  'icon' => 'swords'],
+        'tournament_1'   => ['title' => 'Contender',        'description' => 'Play a tournament round.',               'metric' => 'tournaments',  'target' => 1,    'reward' => 10,  'icon' => 'trophy'],
+        'quests_10'      => ['title' => 'Quest taker',      'description' => 'Claim 10 daily quests.',                 'metric' => 'quests',       'target' => 10,   'reward' => 20,  'icon' => 'check'],
+        'quests_50'      => ['title' => 'Quest master',     'description' => 'Claim 50 daily quests.',                 'metric' => 'quests',       'target' => 50,   'reward' => 60,  'icon' => 'check'],
+    ],
 ];

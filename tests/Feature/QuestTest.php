@@ -29,6 +29,9 @@ class QuestTest extends TestCase
     {
         parent::setUp();
 
+        // Badge rewards have their own tests (AchievementTest); here they would blur the points assertions.
+        config(['game.achievements' => []]);
+
         config(['game.quests.timezone' => self::TZ, 'game.tournament.timezone' => self::TZ]);
         $this->at('2026-11-04 10:00:00'); // a Wednesday
 

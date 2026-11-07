@@ -152,6 +152,11 @@ class QuestService
 
             $locked->increment('points', (int) $quest->reward_points + $bonus);
 
+            $locked->refresh();
+            if (app(AchievementService::class)->evaluate($locked)) { // claimed-quest badges
+                $locked->save();
+            }
+
             return [
                 'reward_points' => (int) $quest->reward_points,
                 'bonus_points' => $bonus,

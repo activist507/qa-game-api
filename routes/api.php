@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AccountController;
+use App\Http\Controllers\Api\AchievementController;
 use App\Http\Controllers\Api\AdminQuestionController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
@@ -37,6 +38,11 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/', [LeaderboardController::class, 'index']);
     });
     Route::get('players/{username}', [LeaderboardController::class, 'player'])->where('username', '[A-Za-z0-9_.\-]+')->middleware('throttle:60,1');
+
+    Route::prefix('achievements')->middleware('throttle:60,1')->group(function () {
+        Route::get('/', [AchievementController::class, 'index']);
+        Route::post('seen', [AchievementController::class, 'seen']);
+    });
 
     Route::prefix('quests')->middleware('throttle:60,1')->group(function () {
         Route::get('/', [QuestController::class, 'index']);

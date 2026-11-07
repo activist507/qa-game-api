@@ -208,3 +208,9 @@ TOURNAMENT_TIMEZONE=Africa/Lagos
 ## Leaderboard and player profiles
 
 `GET /api/leaderboard?period=week|month|all|duels` returns the top 50 and your own standing (`me`). Week and month add up the XP of rounds finished since Monday or the 1st (in `GAME_TIMEZONE`); all time is total XP; duels is the rating, for players with at least one duel. Ties go to the older account. `GET /api/players/{username}` returns a public profile (no email or points balance). Both need a token.
+
+## Achievements and badges
+
+Badges live in `config('game.achievements')`: a key, title, description, icon, metric, target and one-time points reward. Add or tune one by editing that list; no migration is needed. Never rename a key players already hold. They are checked when a round ends, a duel ends and a quest is claimed, and the reward is added to the player's points once (the table has a unique key on player and badge).
+
+`GET /api/achievements` lists every badge with progress; `POST /api/achievements/seen` clears the "new" flag. Public profiles (`GET /api/players/{username}`) include the badges a player holds.

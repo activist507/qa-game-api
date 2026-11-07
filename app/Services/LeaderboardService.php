@@ -148,6 +148,7 @@ class LeaderboardService
             'best_combo' => (int) $totals->best_combo,
             'favourite_category' => $favourite ? Category::whereKey($favourite->category_id)->value('name') : null,
             'best_streak_days' => (int) $user->best_streak_days,
+            'badges' => app(AchievementService::class)->badgesFor($user),
             'duels' => [
                 'rating' => (int) $user->duel_rating,
                 'played' => $played,
