@@ -88,6 +88,8 @@ class AuthTest extends TestCase
         $this->getJson('/api/tournaments')->assertUnauthorized();
         $this->getJson('/api/quests')->assertUnauthorized();
         $this->postJson('/api/quests/1/claim')->assertUnauthorized();
+        $this->getJson('/api/leaderboard')->assertUnauthorized();
+        $this->getJson('/api/players/ada')->assertUnauthorized();
         $this->postJson('/api/tournaments/1/play')->assertUnauthorized();
     }
 

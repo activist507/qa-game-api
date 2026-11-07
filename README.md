@@ -204,3 +204,7 @@ TOURNAMENT_TIMEZONE=Africa/Lagos
 - **Email confirmation:** a link is sent on sign-up. `POST /api/auth/email/resend` sends it again. With `REQUIRE_VERIFIED_EMAIL=true`, unconfirmed players can play solo and browse, but cannot join duels or tournaments, which keeps throwaway accounts away from prizes.
 - **Behind a proxy or load balancer** (Laravel Cloud and most hosts), confirmation links are signed for the public address. If a link says "invalid signature", make sure the app trusts the proxy (`->trustProxies(at: '*')` in `bootstrap/app.php`) and that `APP_URL` is the exact public address with `https`.
 - **Rate limits:** sign-in and sign-up 10 per minute, reset request 5, confirmation resend 3, per address.
+
+## Leaderboard and player profiles
+
+`GET /api/leaderboard?period=week|month|all|duels` returns the top 50 and your own standing (`me`). Week and month add up the XP of rounds finished since Monday or the 1st (in `GAME_TIMEZONE`); all time is total XP; duels is the rating, for players with at least one duel. Ties go to the older account. `GET /api/players/{username}` returns a public profile (no email or points balance). Both need a token.
