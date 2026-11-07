@@ -28,6 +28,13 @@ class AuthController extends Controller
         // refresh() loads the database defaults (xp 0, level 1, points 0) into the model.
         $user = User::create($data)->refresh();
 
+        // A mail problem must never stop someone signing up; they can ask for the email again later.
+        try {
+            $user->sendEmailVerificationNotification();
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         return response()->json([
             'user' => new UserResource($user),
             'token' => $user->createToken('spa')->plainTextToken,

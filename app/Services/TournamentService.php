@@ -72,19 +72,7 @@ class TournamentService
         // The category changes every period, so each leaderboard has the whole player base on it.
         $category = $eligible[($index + (int) $cfg['offset']) % $eligible->count()];
 
-        $sequence = config('game.tournament.sequence');
-        ksort($sequence);
-        $ids = [];
-        foreach ($sequence as $difficulty => $count) {
-            $ids = array_merge($ids, Question::published()
-                ->where('category_id', $category->id)
-                ->where('difficulty', $difficulty)
-                ->inRandomOrder()
-                ->limit($count)
-                ->pluck('id')
-                ->map(fn ($id) => (int) $id)
-                ->all());
-        }
+        $ids = app(QuestionPicker::class)->pick($category->id, config('game.tournament.sequence'));
 
         if (count($ids) < $min) {
             return null;

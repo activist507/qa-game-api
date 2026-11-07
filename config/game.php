@@ -10,6 +10,19 @@
 */
 
 return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | Accounts
+    |--------------------------------------------------------------------------
+    */
+    // The web app's address. Password reset emails link here, and confirming an email returns here.
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
+
+    // Require a confirmed email address to join duels and tournaments. Turn on in production
+    // once the app can send email (see the README).
+    'require_verified_email' => (bool) env('REQUIRE_VERIFIED_EMAIL', false),
+
     // A round starts with this much time and ends when the bank hits zero.
     'initial_bank_ms' => 60_000,
 

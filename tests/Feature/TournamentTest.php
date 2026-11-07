@@ -136,6 +136,21 @@ class TournamentTest extends TestCase
         $this->as('ada')->getJson('/api/tournaments')->assertOk()->assertJsonCount(0, 'data.open');
     }
 
+    public function test_a_category_with_only_one_difficulty_still_gets_a_tournament(): void
+    {
+        \App\Models\Question::query()->update(['status' => 'retired']);
+
+        $rows = [];
+        for ($i = 1; $i <= 25; $i++) {
+            $rows[] = ['category' => 'football', 'difficulty' => 'easy', 'question' => "only easy {$i}?",
+                'correct' => 'Right', 'incorrect' => ['Wrong A', 'Wrong B', 'Wrong C'], 'explanation' => 'x'];
+        }
+        app(QuestionImporter::class)->import($rows, QuestionSource::Own);
+
+        $this->as('ada')->getJson('/api/tournaments')->assertOk()->assertJsonCount(3, 'data.open');
+        $this->assertCount(25, Tournament::where('type', 'daily')->firstOrFail()->question_ids);
+    }
+
     // ---- playing -------------------------------------------------------
 
     public function test_everyone_gets_the_same_questions_in_the_same_order(): void

@@ -156,20 +156,7 @@ class DuelEngine
 
     private function createDuel(DuelQueueEntry $a, DuelQueueEntry $b): Duel
     {
-        $sequence = config('game.duel.sequence');
-        ksort($sequence);
-
-        $ids = [];
-        foreach ($sequence as $difficulty => $count) {
-            $ids = array_merge($ids, Question::published()
-                ->where('category_id', $a->category_id)
-                ->where('difficulty', $difficulty)
-                ->inRandomOrder()
-                ->limit($count)
-                ->pluck('id')
-                ->map(fn ($id) => (int) $id)
-                ->all());
-        }
+        $ids = app(QuestionPicker::class)->pick($a->category_id, config('game.duel.sequence'));
 
         if (count($ids) < config('game.duel.min_questions')) {
             throw new GameException('not_enough_questions', 'This category does not have enough questions for a duel yet.', 422);

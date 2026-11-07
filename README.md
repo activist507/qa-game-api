@@ -6,7 +6,7 @@ Players pick a category and race a **time bank**: each right answer adds time an
 
 ## Requirements
 
-- PHP 8.3 or newer and Composer
+- PHP 8.4 or newer and Composer
 - SQLite (default, nothing to install) or MySQL / PostgreSQL
 
 ## Quick start
@@ -172,5 +172,24 @@ app/Http/Middleware/EnsureAdmin.php  admin-only guard
 config/game.php                      every game number
 config/cors.php                      cross-origin settings
 database/question-bank/              your question files to import
-tests/Feature/                       auth, importer, game, duels, tournaments, admin
+tests/Feature/                       auth, accounts, importer, game, duels, tournaments, admin
 ```
+
+## Going live: accounts and email
+
+**Password reset and email confirmation need working email.** Locally, `MAIL_MAILER=log` writes emails to `storage/logs/laravel.log`, which is enough to test. In production use a real provider (Resend, Postmark, Mailgun or any SMTP) and set the `MAIL_*` values in `.env`, plus `MAIL_FROM_ADDRESS`.
+
+Settings to add to the production `.env`:
+
+```
+APP_URL=https://api.example.com            # the API's own address; confirmation links are built from it
+FRONTEND_URL=https://play.example.com      # the web app; reset and confirmation links return here
+CORS_ALLOWED_ORIGINS=https://play.example.com
+REQUIRE_VERIFIED_EMAIL=true                # only after email sending works
+TOURNAMENT_TIMEZONE=Africa/Lagos
+```
+
+- **Forgot password:** `POST /api/auth/forgot-password`, then `POST /api/auth/reset-password`. The email links to `FRONTEND_URL/reset-password?token=...&email=...`. A reset signs the player out everywhere. The forgot endpoint answers the same whether or not the email has an account.
+- **Email confirmation:** a link is sent on sign-up. `POST /api/auth/email/resend` sends it again. With `REQUIRE_VERIFIED_EMAIL=true`, unconfirmed players can play solo and browse, but cannot join duels or tournaments, which keeps throwaway accounts away from prizes.
+- **Behind a proxy or load balancer** (Laravel Cloud and most hosts), confirmation links are signed for the public address. If a link says "invalid signature", make sure the app trusts the proxy (`->trustProxies(at: '*')` in `bootstrap/app.php`) and that `APP_URL` is the exact public address with `https`.
+- **Rate limits:** sign-in and sign-up 10 per minute, reset request 5, confirmation resend 3, per address.

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AdminQuestionController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
@@ -7,12 +8,22 @@ use App\Http\Controllers\Api\DuelController;
 use App\Http\Controllers\Api\GameSessionController;
 use App\Http\Controllers\Api\TournamentController;
 use App\Http\Middleware\EnsureAdmin;
+use App\Http\Middleware\RequireVerifiedEmail;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('auth')->group(function () {
-    Route::post('register', [AuthController::class, 'register']);
+    Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
     Route::post('logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
+
+    Route::post('forgot-password', [AccountController::class, 'forgotPassword'])->middleware('throttle:5,1');
+    Route::post('reset-password', [AccountController::class, 'resetPassword'])->middleware('throttle:10,1');
+    Route::post('email/resend', [AccountController::class, 'resendVerification'])->middleware(['auth:sanctum', 'throttle:3,1']);
+    // The link in the confirmation email. Signed, so it cannot be forged; the name is what Laravel's email uses.
+    Route::get('verify-email/{id}/{hash}', [AccountController::class, 'verifyEmail'])
+        ->middleware(['signed', 'throttle:20,1'])
+        ->whereNumber('id')
+        ->name('verification.verify');
 });
 
 Route::get('categories', [CategoryController::class, 'index']);
@@ -30,11 +41,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::prefix('tournaments')->middleware('throttle:120,1')->group(function () {
         Route::get('/', [TournamentController::class, 'index']);
         Route::get('{tournament}', [TournamentController::class, 'show'])->whereNumber('tournament');
-        Route::post('{tournament}/play', [TournamentController::class, 'play'])->whereNumber('tournament');
+        Route::post('{tournament}/play', [TournamentController::class, 'play'])->whereNumber('tournament')->middleware(RequireVerifiedEmail::class);
     });
 
     Route::prefix('duels')->middleware('throttle:240,1')->group(function () {
-        Route::post('queue', [DuelController::class, 'join']);
+        Route::post('queue', [DuelController::class, 'join'])->middleware(RequireVerifiedEmail::class);
         Route::delete('queue', [DuelController::class, 'leaveQueue']);
         Route::get('active', [DuelController::class, 'active']);
         Route::get('{duel}', [DuelController::class, 'show'])->whereNumber('duel');
