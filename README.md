@@ -204,3 +204,13 @@ TOURNAMENT_TIMEZONE=Africa/Lagos
 - **Email confirmation:** a link is sent on sign-up. `POST /api/auth/email/resend` sends it again. With `REQUIRE_VERIFIED_EMAIL=true`, unconfirmed players can play solo and browse, but cannot join duels or tournaments, which keeps throwaway accounts away from prizes.
 - **Behind a proxy or load balancer** (Laravel Cloud and most hosts), confirmation links are signed for the public address. If a link says "invalid signature", make sure the app trusts the proxy (`->trustProxies(at: '*')` in `bootstrap/app.php`) and that `APP_URL` is the exact public address with `https`.
 - **Rate limits:** sign-in and sign-up 10 per minute, reset request 5, confirmation resend 3, per address.
+
+## Leaderboard and player profiles
+
+`GET /api/leaderboard?period=week|month|all|duels` returns the top 50 and your own standing (`me`). Week and month add up the XP of rounds finished since Monday or the 1st (in `GAME_TIMEZONE`); all time is total XP; duels is the rating, for players with at least one duel. Ties go to the older account. `GET /api/players/{username}` returns a public profile (no email or points balance). Both need a token.
+
+## Achievements and badges
+
+Badges live in `config('game.achievements')`: a key, title, description, icon, metric, target and one-time points reward. Add or tune one by editing that list; no migration is needed. Never rename a key players already hold. They are checked when a round ends, a duel ends and a quest is claimed, and the reward is added to the player's points once (the table has a unique key on player and badge).
+
+`GET /api/achievements` lists every badge with progress; `POST /api/achievements/seen` clears the "new" flag. Public profiles (`GET /api/players/{username}`) include the badges a player holds.

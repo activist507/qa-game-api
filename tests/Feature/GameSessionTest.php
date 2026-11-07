@@ -24,6 +24,9 @@ class GameSessionTest extends TestCase
     {
         parent::setUp();
 
+        // Badge rewards have their own tests (AchievementTest); here they would blur the points assertions.
+        config(['game.achievements' => []]);
+
         // Freeze the clock so every timing assertion is exact.
         $this->freezeTime();
 

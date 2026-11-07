@@ -28,6 +28,9 @@ class TournamentTest extends TestCase
     {
         parent::setUp();
 
+        // Badge rewards have their own tests (AchievementTest); here they would blur the points assertions.
+        config(['game.achievements' => []]);
+
         config(['game.tournament.timezone' => self::TZ]);
         // Wednesday 4 November 2026, 10:00 in Lagos.
         $this->travelTo(Carbon::parse('2026-11-04 10:00:00', self::TZ));

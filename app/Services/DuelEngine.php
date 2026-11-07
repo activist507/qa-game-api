@@ -345,6 +345,7 @@ class DuelEngine
             default => $user->duels_drawn++,
         };
         app(QuestService::class)->recordRound($user, $session, duel: true);
+        app(AchievementService::class)->evaluate($user);
         $user->save();
 
         $player->forceFill([

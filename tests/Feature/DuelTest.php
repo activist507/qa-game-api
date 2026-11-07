@@ -25,6 +25,9 @@ class DuelTest extends TestCase
     {
         parent::setUp();
 
+        // Badge rewards have their own tests (AchievementTest); here they would blur the points assertions.
+        config(['game.achievements' => []]);
+
         $this->freezeTime();
         $this->seed(CategorySeeder::class);
         $this->bank(12, 24, 24);
