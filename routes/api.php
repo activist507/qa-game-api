@@ -2,16 +2,20 @@
 
 use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AchievementController;
+use App\Http\Controllers\Api\AdminMessageController;
 use App\Http\Controllers\Api\AdminQuestionController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
+use App\Http\Controllers\Api\ContactController;
 use App\Http\Controllers\Api\DuelController;
 use App\Http\Controllers\Api\GameSessionController;
 use App\Http\Controllers\Api\LeaderboardController;
+use App\Http\Controllers\Api\PublicStatsController;
 use App\Http\Controllers\Api\QuestController;
 use App\Http\Controllers\Api\TournamentController;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\RequireVerifiedEmail;
+use App\Http\Middleware\TrackPresence;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('auth')->group(function () {
@@ -31,7 +35,11 @@ Route::prefix('auth')->group(function () {
 
 Route::get('categories', [CategoryController::class, 'index']);
 
-Route::middleware('auth:sanctum')->group(function () {
+// Public pages: the live numbers on the home page and the contact form.
+Route::get('stats', [PublicStatsController::class, 'index'])->middleware('throttle:60,1');
+Route::post('contact', [ContactController::class, 'store'])->middleware('throttle:5,1');
+
+Route::middleware(['auth:sanctum', TrackPresence::class])->group(function () {
     Route::get('me', [AuthController::class, 'me']);
 
     Route::prefix('leaderboard')->middleware('throttle:60,1')->group(function () {
@@ -75,6 +83,8 @@ Route::middleware('auth:sanctum')->group(function () {
 // Question review: admins only.
 Route::middleware(['auth:sanctum', EnsureAdmin::class])->prefix('admin')->group(function () {
     Route::get('stats', [AdminQuestionController::class, 'stats']);
+    Route::get('messages', [AdminMessageController::class, 'index']);
+    Route::post('messages/{message}/read', [AdminMessageController::class, 'read'])->whereNumber('message');
     Route::get('questions', [AdminQuestionController::class, 'index']);
     Route::patch('questions/{question}', [AdminQuestionController::class, 'update']);
     Route::post('questions/bulk-status', [AdminQuestionController::class, 'bulkStatus']);

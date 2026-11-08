@@ -214,3 +214,7 @@ TOURNAMENT_TIMEZONE=Africa/Lagos
 Badges live in `config('game.achievements')`: a key, title, description, icon, metric, target and one-time points reward. Add or tune one by editing that list; no migration is needed. Never rename a key players already hold. They are checked when a round ends, a duel ends and a quest is claimed, and the reward is added to the player's points once (the table has a unique key on player and badge).
 
 `GET /api/achievements` lists every badge with progress; `POST /api/achievements/seen` clears the "new" flag. Public profiles (`GET /api/players/{username}`) include the badges a player holds.
+
+## Public pages: players online and the contact form
+
+`GET /api/stats` (no login) returns players online, total players, live questions and finished rounds, cached for 30 seconds. A player counts as online if they made any request in the last `game.presence_window_minutes` (5); the `TrackPresence` middleware records that at most once a minute per player. `POST /api/contact` (no login, 5 per minute per address) saves a message; admins read them with `GET /api/admin/messages`. Set `CONTACT_TO_ADDRESS` to also email each message to your team (needs working `MAIL_*` settings; a mail failure never loses the message).

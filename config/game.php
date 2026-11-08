@@ -19,6 +19,13 @@ return [
     // The web app's address. Password reset emails link here, and confirming an email returns here.
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
 
+    // A player counts as "online" if they made any request in the last few minutes.
+    'presence_window_minutes' => 5,
+
+    // Where messages from the contact page are emailed. Leave empty to only save them
+    // (admins read them in the app). Needs working mail settings to send.
+    'contact_to' => env('CONTACT_TO_ADDRESS'),
+
     // Require a confirmed email address to join duels and tournaments. Turn on in production
     // once the app can send email (see the README).
     'require_verified_email' => (bool) env('REQUIRE_VERIFIED_EMAIL', false),
