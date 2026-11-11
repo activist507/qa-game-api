@@ -13,6 +13,7 @@ use App\Models\QuestionOption;
 use App\Models\SessionAnswer;
 use App\Models\Tournament;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -139,9 +140,14 @@ class GameEngine
             }
             $remaining = max(0, $remaining);
 
+            // Two queries (the question and all its options) instead of one per lookup:
+            // every query is a round trip to the database, and that is where the time goes.
             $question = Question::findOrFail($questionId);
-            $option = QuestionOption::where('question_id', $question->id)->whereKey($optionId)->firstOrFail();
-            $correctOption = QuestionOption::where('question_id', $question->id)->where('is_correct', true)->firstOrFail();
+            $options = QuestionOption::where('question_id', $question->id)->get();
+            $option = $options->firstWhere('id', $optionId)
+                ?? throw new GameException('invalid_option', 'That option does not belong to this question.', 422);
+            $correctOption = $options->firstWhere('is_correct', true)
+                ?? throw new GameException('broken_question', 'This question has no correct answer.', 500);
             $correct = (bool) $option->is_correct;
             $difficulty = $question->difficulty->value;
 
@@ -235,8 +241,14 @@ class GameEngine
             : null;
 
         if ($session->status === SessionStatus::Active && $session->current_question_id && ! $startsIn) {
-            $q = Question::findOrFail($session->current_question_id);
-            $options = QuestionOption::whereIn('id', $session->current_option_order)->get()->keyBy('id');
+            // Right after an answer the next question is already in hand: reuse it.
+            if (isset($this->issued[$session]) && (int) $this->issued[$session][0]->id === (int) $session->current_question_id) {
+                [$q, $loaded] = $this->issued[$session];
+                $options = $loaded->keyBy('id');
+            } else {
+                $q = Question::findOrFail($session->current_question_id);
+                $options = QuestionOption::whereIn('id', $session->current_option_order)->get()->keyBy('id');
+            }
 
             $question = [
                 'id' => $q->id,
@@ -255,7 +267,7 @@ class GameEngine
             'id' => $session->id,
             'status' => $session->status->value,
             'end_reason' => $session->end_reason?->value,
-            'category' => Category::whereKey($session->category_id)->value('slug'),
+            'category' => Cache::remember('category-slug:'.$session->category_id, 3600, fn () => Category::whereKey($session->category_id)->value('slug')),
             'score' => (int) $session->score,
             'streak' => (int) $session->streak,
             'best_streak' => (int) $session->best_streak,
@@ -298,7 +310,10 @@ class GameEngine
                 continue;
             }
 
-            $order = QuestionOption::where('question_id', $question->id)->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $options = QuestionOption::where('question_id', $question->id)->get();
+            $this->setIssued($session, $question, $options);
+
+            $order = $options->pluck('id')->map(fn ($id) => (int) $id)->all();
             shuffle($order);
 
             $session->current_question_id = $question->id;
@@ -312,6 +327,21 @@ class GameEngine
         return false;
     }
 
+    /**
+     * Remembers the question just issued, with its options, on the session object (not in the
+     * database), so building the response does not fetch the same rows a second time.
+     *
+     * @param  \Illuminate\Support\Collection<int, QuestionOption>  $options
+     */
+    private function setIssued(GameSession $session, Question $question, $options): void
+    {
+        $this->issued ??= new \WeakMap();
+        $this->issued[$session] = [$question, $options];
+    }
+
+    /** @var \WeakMap<GameSession, array{0: Question, 1: \Illuminate\Support\Collection}>|null */
+    private ?\WeakMap $issued = null;
+
     /** In a tournament everyone gets the same list: the Nth answer unlocks the Nth question. */
     private function issueNextInTournament(GameSession $session): bool
     {
@@ -322,7 +352,9 @@ class GameEngine
             return false;
         }
 
-        $order = QuestionOption::where('question_id', $ids[$index])->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $options = QuestionOption::where('question_id', $ids[$index])->get();
+        $this->setIssued($session, Question::findOrFail($ids[$index]), $options);
+        $order = $options->pluck('id')->map(fn ($id) => (int) $id)->all();
         shuffle($order);
 
         $session->current_question_id = $ids[$index];
@@ -344,7 +376,9 @@ class GameEngine
             return false;
         }
 
-        $order = QuestionOption::where('question_id', $ids[$index])->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $options = QuestionOption::where('question_id', $ids[$index])->get();
+        $this->setIssued($session, Question::findOrFail($ids[$index]), $options);
+        $order = $options->pluck('id')->map(fn ($id) => (int) $id)->all();
         shuffle($order); // each player sees their own option order
 
         $session->current_question_id = $ids[$index];

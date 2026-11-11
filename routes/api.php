@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\QuestController;
 use App\Http\Controllers\Api\TournamentController;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\RequireVerifiedEmail;
+use App\Http\Middleware\ServerTiming;
 use App\Http\Middleware\TrackPresence;
 use Illuminate\Support\Facades\Route;
 
@@ -39,7 +40,7 @@ Route::get('categories', [CategoryController::class, 'index']);
 Route::get('stats', [PublicStatsController::class, 'index'])->middleware('throttle:60,1');
 Route::post('contact', [ContactController::class, 'store'])->middleware('throttle:5,1');
 
-Route::middleware(['auth:sanctum', TrackPresence::class])->group(function () {
+Route::middleware([ServerTiming::class, 'auth:sanctum', TrackPresence::class])->group(function () {
     Route::get('me', [AuthController::class, 'me']);
 
     Route::prefix('leaderboard')->middleware('throttle:60,1')->group(function () {
