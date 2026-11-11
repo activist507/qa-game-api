@@ -19,6 +19,9 @@ return [
     // The web app's address. Password reset emails link here, and confirming an email returns here.
     'frontend_url' => env('FRONTEND_URL', 'http://localhost:5173'),
 
+    // Adds a Server-Timing header to signed-in API responses (visible in the browser's DevTools).
+    'server_timing' => env('SERVER_TIMING', true),
+
     // A player counts as "online" if they made any request in the last few minutes.
     'presence_window_minutes' => 5,
 
