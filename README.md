@@ -1,4 +1,4 @@
-# QuizRush API
+# wikkiRush API
 
 The Laravel backend for the Q&A game. It owns everything that must not be trusted to a browser: the question bank, the clock, scoring, XP and points. The React app lives in the [web repo](../qa-game-web).
 
@@ -218,3 +218,16 @@ Badges live in `config('game.achievements')`: a key, title, description, icon, m
 ## Public pages: players online and the contact form
 
 `GET /api/stats` (no login) returns players online, total players, live questions and finished rounds, cached for 30 seconds. A player counts as online if they made any request in the last `game.presence_window_minutes` (5); the `TrackPresence` middleware records that at most once a minute per player. `POST /api/contact` (no login, 5 per minute per address) saves a message; admins read them with `GET /api/admin/messages`. Set `CONTACT_TO_ADDRESS` to also email each message to your team (needs working `MAIL_*` settings; a mail failure never loses the message).
+
+## Wallet login (no email or password)
+
+Players are never asked to sign up. Everyone starts as a **guest** (`POST /api/auth/guest`) who can play solo.
+Connecting a Solana wallet (`POST /api/auth/wallet/nonce`, then `POST /api/auth/wallet/verify` with the base64 ed25519
+signature of the returned message) turns the guest into a full player and keeps their solo progress. Duels and
+tournament play need a wallet (`wallet_required` 403 otherwise).
+
+Environment variables:
+
+- `ADMIN_WALLETS=addr1,addr2` makes those wallets admins when they connect. `php artisan admin:make <wallet> --revoke` removes one.
+- `REQUIRE_WALLET=true` (default) gates duels and tournaments. `PASSWORD_AUTH=false` (default) keeps email sign-in off.
+- Needs PHP's `sodium` extension (bundled with PHP 8.4 in the Docker image) and a migration: `php artisan migrate`.
