@@ -11,6 +11,14 @@ class AuthTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Email sign-in is off in production (wallet login replaced it); these tests cover the legacy flow.
+        config(['game.password_auth' => true]);
+    }
+
     private function payload(array $overrides = []): array
     {
         return array_merge([

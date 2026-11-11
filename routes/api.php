@@ -14,13 +14,23 @@ use App\Http\Controllers\Api\PublicStatsController;
 use App\Http\Controllers\Api\QuestController;
 use App\Http\Controllers\Api\TournamentController;
 use App\Http\Middleware\EnsureAdmin;
+use App\Http\Controllers\Api\WalletAuthController;
+use App\Http\Middleware\PasswordAuthEnabled;
 use App\Http\Middleware\RequireVerifiedEmail;
+use App\Http\Middleware\RequireWallet;
+use App\Http\Middleware\ServerTiming;
 use App\Http\Middleware\TrackPresence;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('auth')->group(function () {
-    Route::post('register', [AuthController::class, 'register'])->middleware('throttle:10,1');
-    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    // Wallet login. Guests get a solo-only account; signing a message with a wallet upgrades it.
+    Route::post('guest', [WalletAuthController::class, 'guest'])->middleware('throttle:20,1');
+    Route::post('wallet/nonce', [WalletAuthController::class, 'nonce'])->middleware('throttle:30,1');
+    Route::post('wallet/verify', [WalletAuthController::class, 'verify'])->middleware('throttle:20,1');
+
+    // Email and password are off by default (PASSWORD_AUTH=true brings them back).
+    Route::post('register', [AuthController::class, 'register'])->middleware([PasswordAuthEnabled::class, 'throttle:10,1']);
+    Route::post('login', [AuthController::class, 'login'])->middleware([PasswordAuthEnabled::class, 'throttle:10,1']);
     Route::post('logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 
     Route::post('forgot-password', [AccountController::class, 'forgotPassword'])->middleware('throttle:5,1');
@@ -39,7 +49,7 @@ Route::get('categories', [CategoryController::class, 'index']);
 Route::get('stats', [PublicStatsController::class, 'index'])->middleware('throttle:60,1');
 Route::post('contact', [ContactController::class, 'store'])->middleware('throttle:5,1');
 
-Route::middleware(['auth:sanctum', TrackPresence::class])->group(function () {
+Route::middleware([ServerTiming::class, 'auth:sanctum', TrackPresence::class])->group(function () {
     Route::get('me', [AuthController::class, 'me']);
 
     Route::prefix('leaderboard')->middleware('throttle:60,1')->group(function () {
@@ -67,11 +77,11 @@ Route::middleware(['auth:sanctum', TrackPresence::class])->group(function () {
     Route::prefix('tournaments')->middleware('throttle:120,1')->group(function () {
         Route::get('/', [TournamentController::class, 'index']);
         Route::get('{tournament}', [TournamentController::class, 'show'])->whereNumber('tournament');
-        Route::post('{tournament}/play', [TournamentController::class, 'play'])->whereNumber('tournament')->middleware(RequireVerifiedEmail::class);
+        Route::post('{tournament}/play', [TournamentController::class, 'play'])->whereNumber('tournament')->middleware([RequireWallet::class, RequireVerifiedEmail::class]);
     });
 
     Route::prefix('duels')->middleware('throttle:240,1')->group(function () {
-        Route::post('queue', [DuelController::class, 'join'])->middleware(RequireVerifiedEmail::class);
+        Route::post('queue', [DuelController::class, 'join'])->middleware([RequireWallet::class, RequireVerifiedEmail::class]);
         Route::delete('queue', [DuelController::class, 'leaveQueue']);
         Route::get('active', [DuelController::class, 'active']);
         Route::get('{duel}', [DuelController::class, 'show'])->whereNumber('duel');
