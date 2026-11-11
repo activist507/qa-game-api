@@ -33,6 +33,15 @@ return [
     // once the app can send email (see the README).
     'require_verified_email' => (bool) env('REQUIRE_VERIFIED_EMAIL', false),
 
+    // Duels and tournaments need a connected wallet; guests can only play solo.
+    'require_wallet' => (bool) env('REQUIRE_WALLET', true),
+
+    // Wallet addresses (comma separated) that are admins, e.g. ADMIN_WALLETS=addr1,addr2
+    'admin_wallets' => array_values(array_filter(array_map('trim', explode(',', (string) env('ADMIN_WALLETS', ''))))),
+
+    // Email and password sign-up/sign-in are switched off; wallet login replaces them.
+    'password_auth' => (bool) env('PASSWORD_AUTH', false),
+
     // A round starts with this much time and ends when the bank hits zero.
     'initial_bank_ms' => 60_000,
 

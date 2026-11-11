@@ -27,6 +27,8 @@ class DuelTest extends TestCase
 
         // Badge rewards have their own tests (AchievementTest); here they would blur the points assertions.
         config(['game.achievements' => []]);
+        // These tests use plain users; the wallet gate has its own tests (WalletAuthTest).
+        config(['game.require_wallet' => false]);
 
         $this->freezeTime();
         $this->seed(CategorySeeder::class);

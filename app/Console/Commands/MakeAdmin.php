@@ -7,16 +7,17 @@ use Illuminate\Console\Command;
 
 class MakeAdmin extends Command
 {
-    protected $signature = 'admin:make {email : Email of an existing player} {--revoke : Remove admin rights instead}';
+    protected $signature = 'admin:make {email : Wallet address (or email) of an existing player} {--revoke : Remove admin rights instead}';
 
     protected $description = 'Give a player (or take away) access to the question review screen';
 
     public function handle(): int
     {
-        $user = User::where('email', $this->argument('email'))->first();
+        $who = (string) $this->argument('email');
+        $user = User::where('wallet_address', $who)->orWhere('email', $who)->first();
 
         if (! $user) {
-            $this->error('No player with that email. Register the account first, then run this again.');
+            $this->error('No player with that wallet or email. They must connect once first, then run this again.');
 
             return self::FAILURE;
         }
@@ -25,8 +26,8 @@ class MakeAdmin extends Command
         $user->save();
 
         $this->info($user->is_admin
-            ? "{$user->email} is now an admin."
-            : "{$user->email} is no longer an admin.");
+            ? "{$who} is now an admin."
+            : "{$who} is no longer an admin.");
 
         return self::SUCCESS;
     }
