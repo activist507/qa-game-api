@@ -10,6 +10,7 @@ use App\Models\Duel;
 use App\Models\GameSession;
 use App\Models\Question;
 use App\Models\QuestionOption;
+use App\Models\Room;
 use App\Models\SessionAnswer;
 use App\Models\Tournament;
 use App\Models\User;
@@ -279,7 +280,9 @@ class GameEngine
             'xp_awarded' => (int) $session->xp_awarded,
             'points_awarded' => (int) $session->points_awarded,
         ] + ($session->duel_id ? ['duel_id' => (int) $session->duel_id, 'starts_in_ms' => $startsIn] : [])
-          + ($session->tournament_id ? ['tournament_id' => (int) $session->tournament_id] : []);
+          + ($session->tournament_id ? ['tournament_id' => (int) $session->tournament_id] : [])
+          // On the results screen, a prize-room round links back to its room instead of a tournament page.
+          + ($session->tournament_id && ! $active ? ['room_id' => Room::where('tournament_id', $session->tournament_id)->value('id')] : []);
     }
 
     // ------------------------------------------------------------------

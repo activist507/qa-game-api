@@ -20,6 +20,7 @@ class UserResource extends JsonResource
             'xp' => $this->xp,
             'level' => $this->level,
             'points' => $this->points,
+            'balance' => (int) $this->balance,
             'is_admin' => (bool) $this->is_admin,
             'email_verified' => $this->email_verified_at !== null,
             'duel_rating' => (int) $this->duel_rating,

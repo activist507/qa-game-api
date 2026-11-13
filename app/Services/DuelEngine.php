@@ -40,8 +40,10 @@ class DuelEngine
      *
      * @return array{duel: ?Duel, entry: ?DuelQueueEntry}
      */
-    public function join(User $user, Category $category): array
+    public function join(User $user, Category $category, int $stake = 0): array
     {
+        $this->releaseStale();
+
         if ($this->activeDuelFor($user)) {
             throw new GameException('duel_in_progress', 'You are already in a duel.', 409);
         }
@@ -59,10 +61,26 @@ class DuelEngine
 
         $rating = (int) User::whereKey($user->id)->value('duel_rating');
 
-        DuelQueueEntry::updateOrCreate(
-            ['user_id' => $user->id],
-            ['category_id' => $category->id, 'rating' => $rating, 'queued_at' => now(), 'last_seen_at' => now()]
-        );
+        DB::transaction(function () use ($user, $category, $stake, $rating) {
+            // Joining again replaces the old entry, so give back whatever it was holding first.
+            $old = DuelQueueEntry::where('user_id', $user->id)->lockForUpdate()->first();
+            if ($old) {
+                $this->refundEntry($old);
+            }
+
+            // The stake is reserved while searching. Cancelling the search returns all of it. Nothing is charged
+            // until the duel is played; the house fee is taken when it ends.
+            app(Ledger::class)->debit($user->id, $stake, 'stake', 'duel', null, 'Duel queue');
+
+            DuelQueueEntry::create([
+                'user_id' => $user->id,
+                'category_id' => $category->id,
+                'stake' => $stake,
+                'rating' => $rating,
+                'queued_at' => now(),
+                'last_seen_at' => now(),
+            ]);
+        });
 
         return $this->snapshotFor($user);
     }
@@ -91,7 +109,35 @@ class DuelEngine
 
     public function leaveQueue(User $user): void
     {
-        DuelQueueEntry::where('user_id', $user->id)->delete();
+        DB::transaction(function () use ($user) {
+            $entry = DuelQueueEntry::where('user_id', $user->id)->lockForUpdate()->first();
+            if ($entry) {
+                $this->refundEntry($entry);
+            }
+        });
+    }
+
+    /** Drops everyone who stopped polling and gives their held stakes back. Safe to call any time. */
+    public function releaseStale(): void
+    {
+        $cutoff = now()->subSeconds((int) config('game.duel.stale_after_seconds'));
+
+        DuelQueueEntry::where('last_seen_at', '<', $cutoff)->where('stake', '>', 0)->orderBy('id')->pluck('id')->each(function ($id) {
+            DB::transaction(function () use ($id) {
+                $entry = DuelQueueEntry::whereKey($id)->lockForUpdate()->first();
+                if ($entry && $entry->last_seen_at < now()->subSeconds((int) config('game.duel.stale_after_seconds'))) {
+                    $this->refundEntry($entry);
+                }
+            });
+        });
+    }
+
+    /** Deletes a queue entry and returns the stake it was holding. Call inside a transaction. */
+    private function refundEntry(DuelQueueEntry $entry): void
+    {
+        $stake = (int) $entry->stake;
+        $entry->delete();
+        app(Ledger::class)->credit($entry->user_id, $stake, 'refund', 'duel', null, 'Left the queue');
     }
 
     /** How far apart two ratings may be after the player has waited this long. */
@@ -111,7 +157,8 @@ class DuelEngine
             }
 
             // Everyone in this category, locked in a fixed order so two simultaneous matchers cannot deadlock.
-            $entries = DuelQueueEntry::where('category_id', $mine->category_id)->orderBy('id')->lockForUpdate()->get();
+            // Only players with the same stake can meet.
+            $entries = DuelQueueEntry::where('category_id', $mine->category_id)->where('stake', $mine->stake)->orderBy('id')->lockForUpdate()->get();
 
             $now = now()->timestamp;
             $freshAfter = $now - (int) config('game.duel.stale_after_seconds');
@@ -130,7 +177,7 @@ class DuelEngine
                     continue;
                 }
                 if ($other->last_seen_at->timestamp < $freshAfter) {
-                    $other->delete(); // gone quiet: drop them
+                    $this->refundEntry($other); // gone quiet: drop them and give their stake back
                     continue;
                 }
 
@@ -170,6 +217,9 @@ class DuelEngine
             'starts_at_ms' => $startsAt,
             'deadline_ms' => $startsAt + (int) config('game.duel.max_duration_ms'),
             'question_ids' => $ids,
+            'stake' => (int) $a->stake,
+            // Both stakes stay reserved. The house fee is taken when the duel ends, not before.
+            'fee' => 0,
         ]);
 
         foreach ([$a, $b] as $entry) {
@@ -306,7 +356,14 @@ class DuelEngine
         [$p1, $p2] = [$players[0], $players[1]];
         [$s1, $s2] = [$sessions[$p1->game_session_id], $sessions[$p2->game_session_id]];
 
-        $cmp = [$s1->score, $s1->correct_count] <=> [$s2->score, $s2->correct_count];
+        // Walking away from a duel that has begun forfeits it: the other player wins whatever the scores say.
+        $quit1 = $s1->end_reason === EndReason::Quit;
+        $quit2 = $s2->end_reason === EndReason::Quit;
+        $cmp = match (true) {
+            $quit1 && ! $quit2 => -1,
+            $quit2 && ! $quit1 => 1,
+            default => [$s1->score, $s1->correct_count] <=> [$s2->score, $s2->correct_count],
+        };
         $score1 = match (true) { $cmp > 0 => 1.0, $cmp < 0 => 0.0, default => 0.5 };
 
         // Lock the users in id order so no other flow can interleave and deadlock.
@@ -318,11 +375,47 @@ class DuelEngine
         $this->payPlayer($p1, $s1, $u1, $score1, $delta1);
         $this->payPlayer($p2, $s2, $u2, 1.0 - $score1, -$delta1);
 
+        $winnerId = $cmp === 0 ? null : ($cmp > 0 ? $p1->user_id : $p2->user_id);
+        $fee = $this->payStakes($duel, [$p1->user_id, $p2->user_id], $winnerId);
+
         $duel->forceFill([
             'status' => DuelStatus::Finished->value,
-            'winner_user_id' => $cmp === 0 ? null : ($cmp > 0 ? $p1->user_id : $p2->user_id),
+            'winner_user_id' => $winnerId,
+            'fee' => $fee,
             'settled_at' => now(),
         ])->save();
+    }
+
+    /**
+     * Takes the fee (10% of both stakes) now that the duel is over and pays out the rest to the winner. A draw gives each player back their stake minus their share of the fee.
+     *
+     * @param int[] $userIds
+     * @return int the fee that was taken
+     */
+    private function payStakes(Duel $duel, array $userIds, ?int $winnerId): int
+    {
+        $stake = (int) $duel->stake;
+        if ($stake <= 0) {
+            return 0;
+        }
+
+        // The duel is over, so the house fee is taken now: 10% of both stakes.
+        $fee = Ledger::entryFee($stake, (int) config('game.duel_fee_percent')) * 2;
+        $duel->fee = $fee;
+        $ledger = app(Ledger::class);
+        $ledger->fee($fee, 'duel', $duel->id);
+
+        if ($winnerId === null) {
+            foreach ($userIds as $id) {
+                $ledger->credit($id, $stake - intdiv($fee, 2), 'refund', 'duel', $duel->id, 'Duel drawn');
+            }
+
+            return $fee;
+        }
+
+        $ledger->credit($winnerId, $stake * count($userIds) - $fee, 'prize', 'duel', $duel->id, 'Duel won');
+
+        return $fee;
     }
 
     private function payPlayer(DuelPlayer $player, GameSession $session, User $user, float $score, int $delta): void
@@ -403,11 +496,21 @@ class DuelEngine
                 'rating_delta' => (int) $mine->rating_after - (int) $mine->rating_before,
                 'xp_awarded' => (int) $mySession->xp_awarded,
                 'points_awarded' => (int) $mySession->points_awarded,
+                'stake' => (int) $duel->stake,
+                // What was paid into the balance: the pool minus the fee for a win, the stake back for a draw.
+                'payout' => match ($mine->outcome) {
+                    'win' => (int) $duel->stake * 2 - (int) $duel->fee,
+                    'draw' => (int) $duel->stake - intdiv((int) $duel->fee, 2),
+                    default => 0,
+                },
+                'fee' => (int) $duel->fee,
             ];
         }
 
         return [
             'id' => $duel->id,
+            'stake' => (int) $duel->stake,
+            'fee_percent' => (int) config('game.duel_fee_percent'),
             'status' => $status,
             'category' => Category::whereKey($duel->category_id)->value('slug'),
             'starts_in_ms' => max(0, (int) $duel->starts_at_ms - $now),

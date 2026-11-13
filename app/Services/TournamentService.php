@@ -6,6 +6,7 @@ use App\Exceptions\GameException;
 use App\Models\Category;
 use App\Models\GameSession;
 use App\Models\Question;
+use App\Models\Setting;
 use App\Models\Tournament;
 use App\Models\TournamentEntry;
 use App\Models\User;
@@ -79,6 +80,7 @@ class TournamentService
         }
 
         $tz = config('app.timezone');
+        $entry = $this->stakeSettings()[$type];
 
         try {
             return Tournament::create([
@@ -90,6 +92,9 @@ class TournamentService
                 'question_ids' => $ids,
                 'max_attempts' => $cfg['max_attempts'],
                 'prize_pool' => $cfg['prize_pool'],
+                'stake' => $entry['stake'],
+                'min_players' => $entry['stake'] > 0 ? $entry['min_players'] : 0,
+                'max_players' => $entry['stake'] > 0 ? $entry['max_players'] : 0,
             ]);
         } catch (QueryException) {
             // Another request opened it a moment ago. That one wins.
@@ -123,7 +128,8 @@ class TournamentService
 
     private function settleEnded(): void
     {
-        $due = Tournament::whereNull('settled_at')
+        // Prize rooms (type "room-<id>") are settled by RoomService, which pays from the balance.
+        $due = Tournament::whereNull('settled_at')->where('type', 'not like', 'room-%')
             ->where('ends_at', '<=', now()->subSeconds((int) config('game.tournament.settle_delay_seconds')))
             ->get();
 
@@ -145,6 +151,13 @@ class TournamentService
             GameSession::where('tournament_id', $t->id)->where('status', 'active')->get()
                 ->each(fn ($s) => $this->games->expireIfOutOfTime($s));
 
+            if ((int) $t->stake > 0) {
+                $this->settleStaked($t);
+                $t->forceFill(['settled_at' => now()])->save();
+
+                return;
+            }
+
             $ranked = $this->standings($t)->lockForUpdate()->get();
             $min = (int) config('game.tournament.min_entrants');
             $prizes = $ranked->count() >= $min ? $this->prizes((int) $t->prize_pool, $ranked->count()) : [];
@@ -164,6 +177,190 @@ class TournamentService
         });
     }
 
+
+    // ------------------------------------------------------------------
+    // Staked tournaments
+    // ------------------------------------------------------------------
+
+    /**
+     * What each type costs to enter and how many players it needs. Admins change these;
+     * 0 stake keeps a type free (points prizes). Applies to tournaments opened from now on.
+     *
+     * @return array<string, array{stake: int, min_players: int, max_players: int}>
+     */
+    public function stakeSettings(): array
+    {
+        $saved = Setting::read('tournament_entry', []);
+        $out = [];
+
+        foreach (array_keys(config('game.tournament.types')) as $type) {
+            $s = $saved[$type] ?? [];
+            $out[$type] = [
+                'stake' => (int) ($s['stake'] ?? config("game.tournament.types.{$type}.stake", 0)),
+                'min_players' => (int) ($s['min_players'] ?? config('game.tournament.stake_min_players')),
+                'max_players' => (int) ($s['max_players'] ?? 0),
+            ];
+        }
+
+        return $out;
+    }
+
+    /** @param array<string, array{stake: int, min_players: int, max_players: int}> $settings */
+    public function saveStakeSettings(array $settings): void
+    {
+        Setting::write('tournament_entry', $settings);
+
+        // A tournament that is already open but has no entrants yet picks up the new numbers straight away.
+        foreach ($settings as $type => $s) {
+            Tournament::whereNull('settled_at')->where('type', $type)->where('ends_at', '>', now())
+                ->whereDoesntHave('entries')
+                ->update([
+                    'stake' => $s['stake'],
+                    'min_players' => $s['stake'] > 0 ? $s['min_players'] : 0,
+                    'max_players' => $s['stake'] > 0 ? $s['max_players'] : 0,
+                ]);
+        }
+    }
+
+    private function entryFee(Tournament $t): int
+    {
+        return Ledger::entryFee((int) $t->stake, (int) config('game.tournament.fee_percent'));
+    }
+
+    /** What an entrant gets back if the tournament is cancelled or they leave in time: the whole stake. */
+    private function held(Tournament $t): int
+    {
+        return (int) $t->stake;
+    }
+
+    /** What one entrant adds to the prize pool once the fee is taken. */
+    private function inPool(Tournament $t): int
+    {
+        return (int) $t->stake - $this->entryFee($t);
+    }
+
+    private function entrantCount(Tournament $t): int
+    {
+        return TournamentEntry::where('tournament_id', $t->id)->count();
+    }
+
+    private function assertOpenForEntry(Tournament $t): void
+    {
+        if (str_starts_with($t->type, 'room-')) {
+            throw new GameException('tournament_not_open', 'Play prize rooms from the Rooms page.', 409);
+        }
+
+        if (app(RoomService::class)->mode() === 'rooms') {
+            throw new GameException('tournaments_off', 'Tournaments are switched off right now. Try a prize room.', 409);
+        }
+
+        if ($t->settled_at || now() < $t->starts_at || now() >= $t->ends_at) {
+            throw new GameException('tournament_not_open', 'This tournament is not open.', 409);
+        }
+    }
+
+    /**
+     * Reserves the entry stake. No fee is taken yet: it comes off when the tournament closes, and only if it
+     * was played. Nobody can play until enough players have joined.
+     */
+    public function join(User $user, Tournament $tournament): void
+    {
+        $this->tick();
+
+        DB::transaction(function () use ($user, $tournament) {
+            $t = Tournament::whereKey($tournament->id)->lockForUpdate()->firstOrFail();
+            $this->assertOpenForEntry($t);
+
+            if ((int) $t->stake <= 0) {
+                throw new GameException('free_tournament', 'This tournament is free. Just play.', 409);
+            }
+
+            User::whereKey($user->id)->lockForUpdate()->first();
+
+            if (TournamentEntry::where('tournament_id', $t->id)->where('user_id', $user->id)->exists()) {
+                throw new GameException('already_joined', 'You have already joined this tournament.', 409);
+            }
+
+            if ($t->max_players > 0 && $this->entrantCount($t) >= (int) $t->max_players) {
+                throw new GameException('tournament_full', 'This tournament is full.', 409);
+            }
+
+            $ledger = app(Ledger::class);
+            $ledger->debit($user->id, (int) $t->stake, 'stake', 'tournament', $t->id, 'Joined '.$t->name.' (reserved)');
+            TournamentEntry::create(['tournament_id' => $t->id, 'user_id' => $user->id]);
+        });
+    }
+
+    /** Leave before the tournament has enough players to start. The whole stake comes back. */
+    public function leave(User $user, Tournament $tournament): void
+    {
+        DB::transaction(function () use ($user, $tournament) {
+            $t = Tournament::whereKey($tournament->id)->lockForUpdate()->firstOrFail();
+            $entry = TournamentEntry::where('tournament_id', $t->id)->where('user_id', $user->id)->lockForUpdate()->first();
+
+            if (! $entry || (int) $t->stake <= 0) {
+                return;
+            }
+
+            if ($t->settled_at || $this->started($t) || $entry->attempts_used > 0) {
+                throw new GameException('tournament_started', 'This tournament has started, so the stake cannot be returned.', 409);
+            }
+
+            $entry->delete();
+            app(Ledger::class)->credit($user->id, $this->held($t), 'refund', 'tournament', $t->id, 'Left '.$t->name);
+        });
+    }
+
+    /** A staked tournament starts once enough players have joined. Free ones are always started. */
+    private function started(Tournament $t): bool
+    {
+        return (int) $t->stake <= 0 || $this->entrantCount($t) >= (int) $t->min_players;
+    }
+
+    /**
+     * Pays a staked tournament out of the balances. Too few joined, or too few actually scored:
+     * everyone is refunded in full and no fee is taken. Otherwise 1st, 2nd and 3rd share the pool.
+     */
+    private function settleStaked(Tournament $t): void
+    {
+        $entries = TournamentEntry::where('tournament_id', $t->id)->orderBy('id')->lockForUpdate()->get();
+        $ledger = app(Ledger::class);
+        $held = $this->held($t);
+
+        $refundAll = function (string $why) use ($entries, $ledger, $t, $held) {
+            foreach ($entries as $e) {
+                $ledger->credit($e->user_id, $held, 'refund', 'tournament', $t->id, $why);
+            }
+        };
+
+        if ($entries->count() < (int) $t->min_players) {
+            $refundAll('Not enough players joined');
+
+            return;
+        }
+
+        $ranked = $this->standings($t)->lockForUpdate()->get();
+
+        if ($ranked->count() < (int) config('game.tournament.stake_min_scorers')) {
+            $refundAll('Not enough players finished a round');
+
+            return;
+        }
+
+        // It was played, so the house fee is taken now, as the tournament closes.
+        $fee = $this->entryFee($t) * $entries->count();
+        $ledger->fee($fee, 'tournament', $t->id);
+        Tournament::whereKey($t->id)->update(['fee' => $fee]);
+        $pool = $held * $entries->count() - $fee;
+        $prizes = Ledger::split($pool, array_slice(config('game.tournament.stake_prize_shares'), 0, $ranked->count()));
+
+        foreach ($ranked as $i => $entry) {
+            $prize = $prizes[$i] ?? 0;
+            $entry->forceFill(['final_rank' => $i + 1, 'prize_coins' => $prize])->save();
+            $ledger->credit($entry->user_id, $prize, 'prize', 'tournament', $t->id, $t->name.', rank '.($i + 1));
+        }
+    }
+
     /**
      * Splits the pool by rank. Shares are scaled to the number of players who placed, so a
      * small field still shares the whole pool; any rounding remainder goes to 1st place.
@@ -179,6 +376,15 @@ class TournamentService
         $prizes[0] += $pool - array_sum($prizes);
 
         return $prizes;
+    }
+
+    /** Closes any round still open at the deadline and returns the scoring entries, best first. Used by RoomService. */
+    public function closeAndRank(Tournament $t)
+    {
+        GameSession::where('tournament_id', $t->id)->where('status', 'active')->get()
+            ->each(fn ($s) => $this->games->expireIfOutOfTime($s));
+
+        return $this->standings($t)->lockForUpdate()->get();
     }
 
     /** Entries that scored, best first. Ties go to whoever got there first. */
@@ -199,11 +405,29 @@ class TournamentService
 
     public function play(User $user, Tournament $tournament): GameSession
     {
+        if (str_starts_with($tournament->type, 'room-')) {
+            throw new GameException('tournament_not_open', 'Play prize rooms from the Rooms page.', 409);
+        }
+
+        if (app(RoomService::class)->mode() === 'rooms') {
+            throw new GameException('tournaments_off', 'Tournaments are switched off right now. Try a prize room.', 409);
+        }
+
         $this->tick();
         $tournament->refresh();
 
         if ($tournament->settled_at || now() < $tournament->starts_at || now() >= $tournament->ends_at) {
             throw new GameException('tournament_not_open', 'This tournament is not open.', 409);
+        }
+
+        if ((int) $tournament->stake > 0) {
+            if (! TournamentEntry::where('tournament_id', $tournament->id)->where('user_id', $user->id)->exists()) {
+                throw new GameException('join_first', 'Join this tournament first to play it.', 403);
+            }
+
+            if (! $this->started($tournament)) {
+                throw new GameException('waiting_for_players', 'Waiting for more players to join before the tournament starts.', 409);
+            }
         }
 
         return $this->games->start($user, Category::findOrFail($tournament->category_id), $tournament);
@@ -274,8 +498,20 @@ class TournamentService
             'max_attempts' => (int) $t->max_attempts,
             'prize_pool' => (int) $t->prize_pool,
             'prizes' => collect($this->prizesPreview((int) $t->prize_pool))->take(3)->values()->all(),
+            'stake' => (int) $t->stake,
+            'entry_fee' => (int) $t->stake > 0 ? $this->entryFee($t) : 0,
+            'min_players' => (int) $t->min_players,
+            'max_players' => (int) $t->max_players,
+            'joined' => $joined = (int) $t->stake > 0 ? $this->entrantCount($t) : null,
+            'started' => $this->started($t),
+            // Staked tournaments pay coins: this is what 1st to 3rd would win with the players who have joined so far.
+            'coin_prizes' => (int) $t->stake > 0
+                ? Ledger::split($this->inPool($t) * max(1, $joined), array_slice(config('game.tournament.stake_prize_shares'), 0, 3))
+                : [],
             'entrants' => $this->standings($t)->count(),
             'me' => $entry ? [
+                'joined' => true,
+                'prize_coins' => (int) $entry->prize_coins,
                 'attempts_used' => (int) $entry->attempts_used,
                 'attempts_left' => max(0, (int) $t->max_attempts - (int) $entry->attempts_used),
                 'best_score' => (int) $entry->best_score,
@@ -323,6 +559,7 @@ class TournamentService
                 'best_score' => (int) $e->best_score,
                 'best_correct' => (int) $e->best_correct,
                 'prize_points' => (int) $e->prize_points,
+                'prize_coins' => (int) $e->prize_coins,
             ])
             ->all();
     }

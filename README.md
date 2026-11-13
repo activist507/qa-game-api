@@ -231,3 +231,22 @@ Environment variables:
 - `ADMIN_WALLETS=addr1,addr2` makes those wallets admins when they connect. `php artisan admin:make <wallet> --revoke` removes one.
 - `REQUIRE_WALLET=true` (default) gates duels and tournaments. `PASSWORD_AUTH=false` (default) keeps email sign-in off.
 - Needs PHP's `sodium` extension (bundled with PHP 8.4 in the Docker image) and a migration: `php artisan migrate`.
+
+## Stakes, prize rooms and fees
+
+Money is an **in-app balance** (`users.balance`, whole coin units) with a full history in `ledger_entries`.
+Only `App\Services\Ledger` changes a balance. Deposits and withdrawals are not connected yet: until they are,
+add test coins with `php artisan wallet:credit <wallet> <amount>`. Set `COIN_SYMBOL` (and `VITE_COIN_SYMBOL` on Vercel) to your coin's ticker.
+
+- **1v1 duels:** both players stake the same amount. The stake is only **held** while searching, and leaving the queue returns all of it. Once an opponent is found, walking away forfeits the stake to the other player. The **10% fee is taken from each stake when the duel ends** (win, loss, forfeit or draw), and the winner takes the rest. A draw returns each stake minus its fee.
+- **Prize rooms** (`/api/rooms`): 5 to 10 players, same stake, one round each on the same questions. The stake is **held** on joining and **nothing is charged** until the room has been played. Leaving before it starts, or a room that never starts, returns the whole stake with no fee. Once it has started, leaving forfeits the stake. A room starts when it is full, or when its timer ends (120 s) with at least the minimum. When the room closes, the **5% fee** is taken and the rest of the pool is shared **50% / 30% / 20%** to 1st / 2nd / 3rd (rounding left-overs go to 1st). If fewer than 2 players actually scored, everyone gets their whole stake back and no fee is taken.
+- **Admin:** `/admin/settings` in the app changes the minimum and maximum players. New rooms use the new numbers; rooms already open keep theirs.
+- Fees, stakes, timers and shares live in `config/game.php` (`stakes`, `duel_fee_percent`, `rooms`).
+- `php artisan tournaments:tick` (already in the README for tournaments) now also moves rooms along and releases stakes held by players who left the duel queue. Rooms also advance on any request, so no scheduler is strictly needed.
+- The free daily/weekly/monthly tournaments are unchanged (points prizes, no stake).
+
+Real coins: the plan is a treasury wallet first (players deposit your Solana token to it, the server credits balances; withdrawals are sent from it), then an on-chain escrow program later. Until then nothing here moves real tokens.
+
+## Tournaments or rooms
+
+Free tournaments (daily, weekly, monthly, points prizes) and staked prize rooms are separate things. In **Competition settings** (`/admin/settings`) an admin picks what the lobby offers: *Prize rooms*, *Tournaments* or *Both* (default; `COMPETITION_MODE` sets the starting value). The off one disappears from the lobby and its endpoints answer `tournaments_off` / `rooms_off`. Rooms already running still finish and pay out.
