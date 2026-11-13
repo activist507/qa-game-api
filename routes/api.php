@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AchievementController;
 use App\Http\Controllers\Api\AdminMessageController;
 use App\Http\Controllers\Api\AdminQuestionController;
+use App\Http\Controllers\Api\AdminSettingsController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\ContactController;
@@ -12,6 +13,8 @@ use App\Http\Controllers\Api\GameSessionController;
 use App\Http\Controllers\Api\LeaderboardController;
 use App\Http\Controllers\Api\PublicStatsController;
 use App\Http\Controllers\Api\QuestController;
+use App\Http\Controllers\Api\RoomController;
+use App\Http\Controllers\Api\WalletController;
 use App\Http\Controllers\Api\TournamentController;
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Controllers\Api\WalletAuthController;
@@ -77,7 +80,21 @@ Route::middleware([ServerTiming::class, 'auth:sanctum', TrackPresence::class])->
     Route::prefix('tournaments')->middleware('throttle:120,1')->group(function () {
         Route::get('/', [TournamentController::class, 'index']);
         Route::get('{tournament}', [TournamentController::class, 'show'])->whereNumber('tournament');
+        Route::post('{tournament}/join', [TournamentController::class, 'join'])->whereNumber('tournament')->middleware([RequireWallet::class, RequireVerifiedEmail::class]);
+        Route::post('{tournament}/leave', [TournamentController::class, 'leave'])->whereNumber('tournament')->middleware(RequireWallet::class);
         Route::post('{tournament}/play', [TournamentController::class, 'play'])->whereNumber('tournament')->middleware([RequireWallet::class, RequireVerifiedEmail::class]);
+    });
+
+    Route::get('wallet', [WalletController::class, 'show'])->middleware('throttle:60,1');
+    Route::get('settings', [WalletController::class, 'settings'])->middleware('throttle:60,1');
+
+    // Prize rooms: staked, 5 to 10 players (admin-adjustable). Viewing is open to everyone signed in; joining needs a wallet.
+    Route::prefix('rooms')->middleware('throttle:240,1')->group(function () {
+        Route::get('/', [RoomController::class, 'index']);
+        Route::post('join', [RoomController::class, 'join'])->middleware([RequireWallet::class, RequireVerifiedEmail::class]);
+        Route::get('{room}', [RoomController::class, 'show'])->whereNumber('room');
+        Route::post('{room}/leave', [RoomController::class, 'leave'])->whereNumber('room')->middleware(RequireWallet::class);
+        Route::post('{room}/play', [RoomController::class, 'play'])->whereNumber('room')->middleware(RequireWallet::class);
     });
 
     Route::prefix('duels')->middleware('throttle:240,1')->group(function () {
@@ -93,6 +110,11 @@ Route::middleware([ServerTiming::class, 'auth:sanctum', TrackPresence::class])->
 // Question review: admins only.
 Route::middleware(['auth:sanctum', EnsureAdmin::class])->prefix('admin')->group(function () {
     Route::get('stats', [AdminQuestionController::class, 'stats']);
+    Route::get('settings', [AdminSettingsController::class, 'show']);
+    Route::put('settings/rooms', [AdminSettingsController::class, 'updateRooms']);
+    Route::put('settings/mode', [AdminSettingsController::class, 'updateMode']);
+    Route::put('settings/stakes', [AdminSettingsController::class, 'updateStakes']);
+    Route::put('settings/tournaments', [AdminSettingsController::class, 'updateTournaments']);
     Route::get('messages', [AdminMessageController::class, 'index']);
     Route::post('messages/{message}/read', [AdminMessageController::class, 'read'])->whereNumber('message');
     Route::get('questions', [AdminQuestionController::class, 'index']);

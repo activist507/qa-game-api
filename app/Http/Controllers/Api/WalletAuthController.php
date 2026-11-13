@@ -69,6 +69,7 @@ class WalletAuthController extends Controller
             $current->wallet_address = $address;
             $current->is_guest = false;
             $current->name = $this->shortAddress($address);
+            $current->username = $this->freeUsername(strtolower(substr($address, 0, 4)));
             $current->save();
             $user = $current;
         } else {

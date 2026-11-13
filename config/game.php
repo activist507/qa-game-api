@@ -121,6 +121,50 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Stakes and prize rooms
+    |--------------------------------------------------------------------------
+    | Money is an in-app balance in whole coin units (see the README for how deposits
+    | and withdrawals will plug in). Fees are a share of the total stake of all players.
+    */
+    'coin' => ['symbol' => env('COIN_SYMBOL', 'coins')],
+
+    // Stakes a player can pick. 0 is a free duel.
+    'stakes' => [
+        'duel' => [0, 100, 500, 1_000, 5_000],
+        'room' => [100, 500, 1_000, 5_000],
+    ],
+
+    'duel_fee_percent' => 10,
+
+    // What the lobby offers: 'rooms' (staked prize rooms), 'tournaments' (free events) or 'both'. Admins can change it.
+    'competition_mode' => env('COMPETITION_MODE', 'both'),
+
+    'rooms' => [
+        // Players per room. Admins change these from the dashboard; these are the defaults.
+        'min_players' => 5,
+        'max_players' => 10,
+
+        // A room opens when its first player joins, then starts when it is full or this timer ends (with enough players).
+        'fill_seconds' => 120,
+
+        // Once started, everyone has this long to play their one round.
+        'play_seconds' => 600,
+
+        // Taken from each player's stake the moment they join, and never returned (not even if the room is cancelled).
+        // For equal stakes this is the same as this share of the whole pool. The rest is shared by rank.
+        'fee_percent' => 5,
+
+        // Percent of what is left after the fee for 1st, 2nd and 3rd.
+        'prize_shares' => [50, 30, 20],
+
+        // If fewer players than this actually scored, nobody is charged: everyone is refunded.
+        'min_scorers' => 2,
+
+        'settle_delay_seconds' => 5,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Tournaments
     |--------------------------------------------------------------------------
     | One daily, one weekly and one monthly tournament are open at any time. Each
@@ -149,6 +193,16 @@ return [
 
         // Fewer scoring players than this and no prizes are paid (stops one person farming a pool).
         'min_entrants' => 3,
+
+        // Staked tournaments: admins set the stake and the players needed per type (Room settings page).
+        // Entry fee, taken from each stake as the player joins and never returned.
+        'fee_percent' => 5,
+        // Percent of the pool (all stakes minus fees) for 1st, 2nd and 3rd.
+        'stake_prize_shares' => [50, 30, 20],
+        // Starting value for "players needed" until an admin changes it.
+        'stake_min_players' => 5,
+        // If fewer players than this actually scored, everyone is refunded.
+        'stake_min_scorers' => 2,
 
         // Wait this long after the end before settling, so last answers still in flight are counted.
         'settle_delay_seconds' => 5,

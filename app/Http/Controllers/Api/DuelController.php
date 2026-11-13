@@ -21,14 +21,21 @@ class DuelController extends Controller
     /** Join the queue for a category. */
     public function join(Request $request): JsonResponse
     {
-        $data = $request->validate(['category' => ['required', 'string']]);
+        $data = $request->validate([
+            'category' => ['required', 'string'],
+            'stake' => ['nullable', 'integer', 'min:0'],
+        ]);
+        $stake = (int) ($data['stake'] ?? 0);
+        if (! app(\App\Services\StakeCatalog::class)->allows('duel', $stake)) {
+            throw new GameException('invalid_stake', 'Pick one of the available stakes.', 422);
+        }
 
         $category = Category::where('slug', $data['category'])->where('is_active', true)->first();
         if (! $category) {
             throw new GameException('unknown_category', 'That category does not exist.', 422);
         }
 
-        return $this->snapshot($request->user(), $this->engine->join($request->user(), $category));
+        return $this->snapshot($request->user(), $this->engine->join($request->user(), $category, $stake));
     }
 
     public function leaveQueue(Request $request): JsonResponse
@@ -84,6 +91,7 @@ class DuelController extends Controller
             $waited = max(0, now()->timestamp - $snap['entry']->queued_at->timestamp);
             $queue = [
                 'category' => Category::whereKey($snap['entry']->category_id)->value('slug'),
+                'stake' => (int) $snap['entry']->stake,
                 'waited_seconds' => $waited,
                 'rating' => (int) $snap['entry']->rating,
                 'rating_window' => $this->engine->windowAfter($waited),
