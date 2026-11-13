@@ -34,6 +34,10 @@ return [
     'require_verified_email' => (bool) env('REQUIRE_VERIFIED_EMAIL', false),
 
     // Duels and tournaments need a connected wallet; guests can only play solo.
+    // How long a sign-in lasts without the player coming back. Every visit pushes it forward, so someone who
+    // plays now and then stays signed in until they log out. Set SESSION_DAYS to change it.
+    'session_days' => (int) env('SESSION_DAYS', 30),
+
     'require_wallet' => (bool) env('REQUIRE_WALLET', true),
 
     // Wallet addresses (comma separated) that are admins, e.g. ADMIN_WALLETS=addr1,addr2

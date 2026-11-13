@@ -22,6 +22,7 @@ use App\Http\Middleware\PasswordAuthEnabled;
 use App\Http\Middleware\RequireVerifiedEmail;
 use App\Http\Middleware\RequireWallet;
 use App\Http\Middleware\ServerTiming;
+use App\Http\Middleware\SlideSession;
 use App\Http\Middleware\TrackPresence;
 use Illuminate\Support\Facades\Route;
 
@@ -52,7 +53,7 @@ Route::get('categories', [CategoryController::class, 'index']);
 Route::get('stats', [PublicStatsController::class, 'index'])->middleware('throttle:60,1');
 Route::post('contact', [ContactController::class, 'store'])->middleware('throttle:5,1');
 
-Route::middleware([ServerTiming::class, 'auth:sanctum', TrackPresence::class])->group(function () {
+Route::middleware([ServerTiming::class, 'auth:sanctum', SlideSession::class, TrackPresence::class])->group(function () {
     Route::get('me', [AuthController::class, 'me']);
 
     Route::prefix('leaderboard')->middleware('throttle:60,1')->group(function () {

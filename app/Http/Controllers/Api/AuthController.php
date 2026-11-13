@@ -37,7 +37,7 @@ class AuthController extends Controller
 
         return response()->json([
             'user' => new UserResource($user),
-            'token' => $user->createToken('spa')->plainTextToken,
+            'token' => $user->createToken('spa', ['*'], now()->addDays((int) config('game.session_days')))->plainTextToken,
         ], 201);
     }
 
@@ -58,7 +58,7 @@ class AuthController extends Controller
 
         return response()->json([
             'user' => new UserResource($user),
-            'token' => $user->createToken('spa')->plainTextToken,
+            'token' => $user->createToken('spa', ['*'], now()->addDays((int) config('game.session_days')))->plainTextToken,
         ]);
     }
 
