@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AchievementController;
 use App\Http\Controllers\Api\AdminMessageController;
 use App\Http\Controllers\Api\AdminQuestionController;
+use App\Http\Controllers\Api\AdminEarningsController;
 use App\Http\Controllers\Api\AdminSettingsController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
@@ -115,6 +116,8 @@ Route::middleware(['auth:sanctum', EnsureAdmin::class])->prefix('admin')->group(
     Route::put('settings/rooms', [AdminSettingsController::class, 'updateRooms']);
     Route::put('settings/mode', [AdminSettingsController::class, 'updateMode']);
     Route::put('settings/stakes', [AdminSettingsController::class, 'updateStakes']);
+    Route::get('earnings', [AdminEarningsController::class, 'show']);
+    Route::get('earnings/export', [AdminEarningsController::class, 'csv']);
     Route::put('settings/tournaments', [AdminSettingsController::class, 'updateTournaments']);
     Route::get('messages', [AdminMessageController::class, 'index']);
     Route::post('messages/{message}/read', [AdminMessageController::class, 'read'])->whereNumber('message');
