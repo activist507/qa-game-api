@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Services\ReferralService;
 use App\Support\Base58;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -60,6 +61,8 @@ class WalletAuthController extends Controller
         }
 
         $existing = User::where('wallet_address', $address)->first();
+        // A friend's invite code, only used when this sign-in creates the account.
+        $referralCode = is_string($request->input('ref')) ? substr($request->input('ref'), 0, 16) : null;
         // Optional bearer token: a guest who connects keeps their solo progress.
         $current = $request->user('sanctum');
 
@@ -72,12 +75,14 @@ class WalletAuthController extends Controller
             $current->username = $this->freeUsername(strtolower(substr($address, 0, 4)));
             $current->save();
             $user = $current;
+            app(ReferralService::class)->attach($user, $referralCode);
         } else {
             $user = new User;
             $user->name = $this->shortAddress($address);
             $user->username = $this->freeUsername(strtolower(substr($address, 0, 4)));
             $user->wallet_address = $address;
             $user->save();
+            app(ReferralService::class)->attach($user, $referralCode);
         }
 
         // Admins are named by wallet in the environment, never by anything a client sends.

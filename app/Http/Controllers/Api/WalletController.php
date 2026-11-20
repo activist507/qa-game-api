@@ -13,7 +13,18 @@ class WalletController extends Controller
     /** What the lobby should offer right now, so the app can show the right tiles. */
     public function settings(RoomService $rooms): JsonResponse
     {
-        return response()->json(['data' => ['competition_mode' => $rooms->mode(), 'rooms' => $rooms->limits()]]);
+        return response()->json(['data' => [
+            'competition_mode' => $rooms->mode(),
+            'rooms' => $rooms->limits(),
+            // Shown on the public pages, so what they promise always matches what the server does.
+            'fees' => [
+                'duel_percent' => (int) config('game.duel_fee_percent'),
+                'room_percent' => (int) config('game.rooms.fee_percent'),
+                'tournament_percent' => (int) config('game.tournament.fee_percent'),
+            ],
+            'prize_shares' => (array) config('game.rooms.prize_shares'),
+            'referral_percent' => app(\App\Services\ReferralService::class)->percent(),
+        ]]);
     }
 
     /** The player's in-app balance, the stakes on offer and their recent money history. */
