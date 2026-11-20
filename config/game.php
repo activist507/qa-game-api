@@ -36,6 +36,13 @@ return [
     // Duels and tournaments need a connected wallet; guests can only play solo.
     // How long a sign-in lasts without the player coming back. Every visit pushes it forward, so someone who
     // plays now and then stays signed in until they log out. Set SESSION_DAYS to change it.
+    // Referrals: a friend's staked games earn the person who invited them a share of the house fee.
+    // The friend pays nothing extra. Admins can change the percent (0 turns it off, never above max_percent).
+    'referral' => [
+        'percent' => (int) env('REFERRAL_PERCENT', 20),
+        'max_percent' => 50,
+    ],
+
     'session_days' => (int) env('SESSION_DAYS', 30),
 
     'require_wallet' => (bool) env('REQUIRE_WALLET', true),

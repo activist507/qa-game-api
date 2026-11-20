@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\LedgerEntry;
 use App\Models\Room;
+use App\Services\ReferralService;
 use App\Services\RoomService;
 use App\Services\StakeCatalog;
 use App\Services\TournamentService;
@@ -24,6 +25,7 @@ class AdminSettingsController extends Controller
             'competition_mode' => $this->rooms->mode(),
             'rooms' => $this->rooms->limits() + ['hard_min' => 2, 'hard_max' => 50],
             'stakes' => ['duel' => app(StakeCatalog::class)->all('duel'), 'room' => app(StakeCatalog::class)->all('room')],
+            'referral' => ['percent' => app(ReferralService::class)->percent(), 'max_percent' => app(ReferralService::class)->maxPercent()],
             'tournament_entry' => $this->tournaments->stakeSettings(),
             'tournament_fee_percent' => (int) config('game.tournament.fee_percent'),
             'fees' => [
@@ -69,6 +71,17 @@ class AdminSettingsController extends Controller
         }
 
         $this->tournaments->saveStakeSettings($clean);
+
+        return $this->show();
+    }
+
+    /** What share of the house fee a referrer earns from their friends' staked games. 0 switches referrals off. */
+    public function updateReferral(Request $request): JsonResponse
+    {
+        $max = app(ReferralService::class)->maxPercent();
+        $data = $request->validate(['percent' => ['required', 'integer', 'min:0', 'max:'.$max]]);
+
+        app(ReferralService::class)->setPercent((int) $data['percent']);
 
         return $this->show();
     }

@@ -351,6 +351,9 @@ class TournamentService
         $fee = $this->entryFee($t) * $entries->count();
         $ledger->fee($fee, 'tournament', $t->id);
         Tournament::whereKey($t->id)->update(['fee' => $fee]);
+        foreach ($entries as $entry) {
+            app(ReferralService::class)->commission((int) $entry->user_id, $this->entryFee($t), 'tournament', $t->id);
+        }
         $pool = $held * $entries->count() - $fee;
         $prizes = Ledger::split($pool, array_slice(config('game.tournament.stake_prize_shares'), 0, $ranked->count()));
 

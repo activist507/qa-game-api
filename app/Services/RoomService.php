@@ -285,6 +285,9 @@ class RoomService
             // The room played out, so the house fee is taken now, as the room closes.
             $fee = $this->entryFee($room) * count($memberIds);
             $this->ledger->fee($fee, 'room', $room->id);
+            foreach ($memberIds as $memberId) {
+                app(ReferralService::class)->commission((int) $memberId, $this->entryFee($room), 'room', $room->id);
+            }
             $pool = $this->held($room) * count($memberIds) - $fee;
             $shares = array_slice(config('game.rooms.prize_shares'), 0, $ranked->count());
             $prizes = Ledger::split($pool, $shares);

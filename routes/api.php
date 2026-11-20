@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AchievementController;
 use App\Http\Controllers\Api\AdminMessageController;
 use App\Http\Controllers\Api\AdminQuestionController;
 use App\Http\Controllers\Api\AdminEarningsController;
+use App\Http\Controllers\Api\ReferralController;
 use App\Http\Controllers\Api\AdminSettingsController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CategoryController;
@@ -87,6 +88,7 @@ Route::middleware([ServerTiming::class, 'auth:sanctum', SlideSession::class, Tra
         Route::post('{tournament}/play', [TournamentController::class, 'play'])->whereNumber('tournament')->middleware([RequireWallet::class, RequireVerifiedEmail::class]);
     });
 
+    Route::get('referrals', [ReferralController::class, 'show'])->middleware(RequireWallet::class);
     Route::get('wallet', [WalletController::class, 'show'])->middleware('throttle:60,1');
     Route::get('settings', [WalletController::class, 'settings'])->middleware('throttle:60,1');
 
@@ -116,6 +118,7 @@ Route::middleware(['auth:sanctum', EnsureAdmin::class])->prefix('admin')->group(
     Route::put('settings/rooms', [AdminSettingsController::class, 'updateRooms']);
     Route::put('settings/mode', [AdminSettingsController::class, 'updateMode']);
     Route::put('settings/stakes', [AdminSettingsController::class, 'updateStakes']);
+    Route::put('settings/referral', [AdminSettingsController::class, 'updateReferral']);
     Route::get('earnings', [AdminEarningsController::class, 'show']);
     Route::get('earnings/export', [AdminEarningsController::class, 'csv']);
     Route::put('settings/tournaments', [AdminSettingsController::class, 'updateTournaments']);

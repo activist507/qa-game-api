@@ -404,6 +404,9 @@ class DuelEngine
         $duel->fee = $fee;
         $ledger = app(Ledger::class);
         $ledger->fee($fee, 'duel', $duel->id);
+        foreach ($userIds as $id) {
+            app(ReferralService::class)->commission((int) $id, intdiv($fee, 2), 'duel', $duel->id);
+        }
 
         if ($winnerId === null) {
             foreach ($userIds as $id) {
