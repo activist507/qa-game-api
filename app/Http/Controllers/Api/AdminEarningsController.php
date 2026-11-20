@@ -65,6 +65,9 @@ class AdminEarningsController extends Controller
                 'last_7_days' => $sum($all()->where('created_at', '>=', $now->copy()->subDays(6)->startOfDay())),
                 'last_30_days' => $sum($all()->where('created_at', '>=', $since)),
                 'filtered' => $sum(clone $range),
+                // What was paid out to referrers, and what the house kept after it.
+                'referrals_all_time' => (int) LedgerEntry::where('type', 'referral_cost')->sum('amount'),
+                'referrals_last_30_days' => (int) LedgerEntry::where('type', 'referral_cost')->where('created_at', '>=', $since)->sum('amount'),
             ],
             'by_source' => $bySource,
             'daily' => $daily,

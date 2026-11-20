@@ -54,6 +54,14 @@ class Ledger
         }
     }
 
+    /** What the house paid out to referrers. Recorded against no player, so the Earnings page can show net income. */
+    public function referralCost(int $amount, string $refType, ?int $refId): void
+    {
+        if ($amount > 0) {
+            $this->record(null, $amount, 'referral_cost', null, $refType, $refId, null);
+        }
+    }
+
     private function record(?int $userId, int $amount, string $type, ?int $balanceAfter, ?string $refType, ?int $refId, ?string $note): void
     {
         LedgerEntry::create([
