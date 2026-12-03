@@ -41,6 +41,11 @@ class WalletModeTest extends TestCase
         return User::factory()->create(['is_guest' => true, 'wallet_address' => null, 'balance' => 0]);
     }
 
+    private function player(int $balance = 1000): User
+    {
+        return User::factory()->create(['wallet_address' => 'Wallet'.str_repeat((string) random_int(1, 9), 38), 'balance' => $balance]);
+    }
+
     private function admin(): static
     {
         Sanctum::actingAs(User::factory()->create(['is_admin' => true]));
@@ -81,7 +86,7 @@ class WalletModeTest extends TestCase
     public function test_in_practice_mode_stakes_are_refused(): void
     {
         $this->practice();
-        Sanctum::actingAs(User::factory()->create(['balance' => 1000]));
+        Sanctum::actingAs($this->player());
 
         $this->postJson('/api/duels/queue', ['category' => 'football', 'stake' => 100])
             ->assertStatus(422)->assertJsonPath('error', 'invalid_stake');
@@ -91,7 +96,7 @@ class WalletModeTest extends TestCase
 
     public function test_free_rooms_are_not_offered_while_live(): void
     {
-        Sanctum::actingAs(User::factory()->create(['balance' => 1000]));
+        Sanctum::actingAs($this->player());
 
         $this->postJson('/api/rooms/join', ['category' => 'football', 'stake' => 0])
             ->assertStatus(422)->assertJsonPath('error', 'invalid_stake');
@@ -126,7 +131,7 @@ class WalletModeTest extends TestCase
 
     public function test_a_stake_already_held_comes_back_after_switching_to_practice(): void
     {
-        $ada = User::factory()->create(['balance' => 1000]);
+        $ada = $this->player();
         Sanctum::actingAs($ada);
         $this->postJson('/api/duels/queue', ['category' => 'football', 'stake' => 100])->assertOk();
         $this->assertSame(900, (int) $ada->fresh()->balance);
