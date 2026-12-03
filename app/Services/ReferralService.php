@@ -63,7 +63,7 @@ class ReferralService
     public function attach(User $user, ?string $code): void
     {
         $code = strtoupper(trim((string) $code));
-        if ($code === '' || $user->referred_by || $this->percent() === 0) {
+        if ($code === '' || $user->referred_by || $this->percent() === 0 || ! app(WalletMode::class)->live()) {
             return;
         }
 

@@ -116,6 +116,7 @@ Route::middleware(['auth:sanctum', EnsureAdmin::class])->prefix('admin')->group(
     Route::get('stats', [AdminQuestionController::class, 'stats']);
     Route::get('settings', [AdminSettingsController::class, 'show']);
     Route::put('settings/rooms', [AdminSettingsController::class, 'updateRooms']);
+    Route::put('settings/wallet', [AdminSettingsController::class, 'updateWallet']);
     Route::put('settings/mode', [AdminSettingsController::class, 'updateMode']);
     Route::put('settings/stakes', [AdminSettingsController::class, 'updateStakes']);
     Route::put('settings/referral', [AdminSettingsController::class, 'updateReferral']);
