@@ -81,6 +81,9 @@ class TournamentService
 
         $tz = config('app.timezone');
         $entry = $this->stakeSettings()[$type];
+        if (! app(WalletMode::class)->live()) {
+            $entry['stake'] = 0; // practice mode: new tournaments are free
+        }
 
         try {
             return Tournament::create([
@@ -222,6 +225,23 @@ class TournamentService
         }
     }
 
+    /**
+     * Called when the admin flips the wallet switch. Tournaments nobody has joined yet change at once: free in
+     * practice mode, back to the admin's stake settings when live. Ones with entrants keep their stake and settle as usual.
+     */
+    public function applyWalletMode(): void
+    {
+        if (app(WalletMode::class)->live()) {
+            $this->saveStakeSettings($this->stakeSettings());
+
+            return;
+        }
+
+        Tournament::whereNull('settled_at')->whereIn('type', array_keys(config('game.tournament.types')))
+            ->where('ends_at', '>', now())->whereDoesntHave('entries')
+            ->update(['stake' => 0, 'min_players' => 0, 'max_players' => 0]);
+    }
+
     private function entryFee(Tournament $t): int
     {
         return Ledger::entryFee((int) $t->stake, (int) config('game.tournament.fee_percent'));
@@ -270,6 +290,10 @@ class TournamentService
         DB::transaction(function () use ($user, $tournament) {
             $t = Tournament::whereKey($tournament->id)->lockForUpdate()->firstOrFail();
             $this->assertOpenForEntry($t);
+
+            if (! app(WalletMode::class)->live()) {
+                throw new GameException('practice_mode', 'Real-stake play is switched off right now.', 409);
+            }
 
             if ((int) $t->stake <= 0) {
                 throw new GameException('free_tournament', 'This tournament is free. Just play.', 409);
@@ -424,6 +448,10 @@ class TournamentService
         }
 
         if ((int) $tournament->stake > 0) {
+            if (! app(WalletMode::class)->live() && ! TournamentEntry::where('tournament_id', $tournament->id)->where('user_id', $user->id)->exists()) {
+                throw new GameException('practice_mode', 'This event was opened with real stakes. A free one opens next period.', 409);
+            }
+
             if (! TournamentEntry::where('tournament_id', $tournament->id)->where('user_id', $user->id)->exists()) {
                 throw new GameException('join_first', 'Join this tournament first to play it.', 403);
             }

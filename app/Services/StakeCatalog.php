@@ -29,6 +29,11 @@ class StakeCatalog
     /** @return array<int, int> amounts players can pick right now, smallest first */
     public function active(string $kind): array
     {
+        // Practice mode: only free games are on offer.
+        if (! app(WalletMode::class)->live()) {
+            return [0];
+        }
+
         $amounts = array_values(array_map(
             fn ($r) => $r['amount'],
             array_filter($this->all($kind), fn ($r) => $r['enabled'])

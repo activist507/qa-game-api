@@ -9,6 +9,7 @@ use App\Services\ReferralService;
 use App\Services\RoomService;
 use App\Services\StakeCatalog;
 use App\Services\TournamentService;
+use App\Services\WalletMode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -22,6 +23,7 @@ class AdminSettingsController extends Controller
     public function show(): JsonResponse
     {
         return response()->json(['data' => [
+            'wallet_live' => app(WalletMode::class)->live(),
             'competition_mode' => $this->rooms->mode(),
             'rooms' => $this->rooms->limits() + ['hard_min' => 2, 'hard_max' => 50],
             'stakes' => ['duel' => app(StakeCatalog::class)->all('duel'), 'room' => app(StakeCatalog::class)->all('room')],
@@ -36,6 +38,20 @@ class AdminSettingsController extends Controller
             'rooms_open' => Room::whereIn('status', ['open', 'running'])->count(),
             'symbol' => config('game.coin.symbol'),
         ]]);
+    }
+
+    /**
+     * Live: wallets and real stakes. Off (practice): every new game is free and no wallet is needed.
+     * Games that already hold stakes still settle normally.
+     */
+    public function updateWallet(Request $request): JsonResponse
+    {
+        $data = $request->validate(['live' => ['required', 'boolean']]);
+
+        app(WalletMode::class)->set((bool) $data['live']);
+        $this->tournaments->applyWalletMode();
+
+        return $this->show();
     }
 
     /** Choose what the lobby offers: staked prize rooms, free tournaments, or both. */
