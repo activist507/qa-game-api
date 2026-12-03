@@ -47,6 +47,9 @@ return [
 
     'require_wallet' => (bool) env('REQUIRE_WALLET', true),
 
+    // The starting value of the admin's wallet switch. Live means wallets and real stakes; off is practice play.
+    'wallet_live' => (bool) env('WALLET_LIVE', true),
+
     // Wallet addresses (comma separated) that are admins, e.g. ADMIN_WALLETS=addr1,addr2
     'admin_wallets' => array_values(array_filter(array_map('trim', explode(',', (string) env('ADMIN_WALLETS', ''))))),
 

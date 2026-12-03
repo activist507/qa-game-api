@@ -14,6 +14,7 @@ class WalletController extends Controller
     public function settings(RoomService $rooms): JsonResponse
     {
         return response()->json(['data' => [
+            'wallet_live' => app(\App\Services\WalletMode::class)->live(),
             'competition_mode' => $rooms->mode(),
             'rooms' => $rooms->limits(),
             // Shown on the public pages, so what they promise always matches what the server does.
@@ -23,7 +24,7 @@ class WalletController extends Controller
                 'tournament_percent' => (int) config('game.tournament.fee_percent'),
             ],
             'prize_shares' => (array) config('game.rooms.prize_shares'),
-            'referral_percent' => app(\App\Services\ReferralService::class)->percent(),
+            'referral_percent' => app(\App\Services\WalletMode::class)->live() ? app(\App\Services\ReferralService::class)->percent() : 0,
         ]]);
     }
 

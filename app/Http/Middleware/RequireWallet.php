@@ -13,7 +13,7 @@ class RequireWallet
     {
         $user = $request->user();
 
-        if (config('game.require_wallet') && $user && ($user->is_guest || ! $user->wallet_address)) {
+        if (config('game.require_wallet') && app(\App\Services\WalletMode::class)->live() && $user && ($user->is_guest || ! $user->wallet_address)) {
             return response()->json([
                 'error' => 'wallet_required',
                 'message' => 'Connect your wallet to play duels and tournaments.',

@@ -45,7 +45,7 @@ class RoomController extends Controller
     public function join(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'stake' => ['required', 'integer', 'min:1'],
+            'stake' => ['required', 'integer', 'min:0'],
             'category' => ['required', 'string'],
         ]);
 
