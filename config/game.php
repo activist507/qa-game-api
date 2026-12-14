@@ -81,6 +81,13 @@ return [
     // Network allowance: an answer arriving this late after time-up is still accepted.
     'grace_ms' => 500,
 
+    // Instant feedback: the browser marks a pick right or wrong the moment it is tapped, instead of
+    // waiting for the server's reply. The server still checks and scores every answer.
+    // 'all'  = every game (fastest; a technical player could read the answer from the page data).
+    // 'free' = only games with no coins at stake; staked duels, rooms and tournaments wait for the server.
+    // 'off'  = always wait for the server.
+    'instant_feedback' => env('INSTANT_FEEDBACK', 'all'),
+
     // Answers faster than this are flagged for review (not rejected).
     'min_human_response_ms' => 400,
 

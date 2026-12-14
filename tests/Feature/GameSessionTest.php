@@ -99,6 +99,34 @@ class GameSessionTest extends TestCase
         $this->assertStringNotContainsString('explanation', $response->getContent());
     }
 
+    public function test_answer_key_lets_the_browser_check_a_pick_instantly(): void
+    {
+        $this->bank(8);
+        $state = $this->startRound();
+        $q = $state['question'];
+
+        $this->assertNotEmpty($q['answer_salt']);
+        // Hashing each option the way the browser does finds exactly one match: the correct one.
+        $matches = collect($q['options'])->filter(fn ($o) => hash('sha256', "{$q['answer_salt']}:{$q['id']}:{$o['id']}") === $q['answer_key']);
+        $this->assertCount(1, $matches);
+        $this->assertTrue((bool) QuestionOption::findOrFail($matches->first()['id'])->is_correct);
+
+        // The next question, served with the answer, carries its own key.
+        $next = $this->answer($state, 'correct')->json('data.session.question');
+        $this->assertNotSame($q['answer_key'], $next['answer_key']);
+    }
+
+    public function test_answer_key_can_be_switched_off(): void
+    {
+        config(['game.instant_feedback' => 'off']);
+        $this->bank(8);
+
+        $q = $this->startRound()['question'];
+
+        $this->assertArrayNotHasKey('answer_key', $q);
+        $this->assertArrayNotHasKey('answer_salt', $q);
+    }
+
     public function test_cannot_start_in_an_unknown_category(): void
     {
         $this->postJson('/api/sessions/start', ['category' => 'cooking'])
