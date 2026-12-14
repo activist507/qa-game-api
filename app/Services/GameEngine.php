@@ -259,7 +259,7 @@ class GameEngine
                     ->map(fn ($id) => ['id' => (int) $id, 'body' => $options[$id]->body])
                     ->values()
                     ->all(),
-            ];
+            ] + $this->answerKey($session, $q, $options);
         }
 
         $active = $session->status === SessionStatus::Active;
@@ -288,6 +288,61 @@ class GameEngine
     // ------------------------------------------------------------------
     // Internals
     // ------------------------------------------------------------------
+
+    /**
+     * Lets the browser mark a pick right or wrong the moment it is tapped, without waiting for
+     * the network. It gets a salt and a hash of "salt:question:correct option", hashes each option
+     * the same way and compares. The server still checks and scores every answer as before.
+     *
+     * A player who reads the hash and hashes the options themselves could find the answer
+     * before picking. INSTANT_FEEDBACK=free keeps the hash out of games with coins at stake,
+     * and INSTANT_FEEDBACK=off turns it off everywhere.
+     *
+     * @param  \Illuminate\Support\Collection<int|string, QuestionOption>  $options
+     * @return array{answer_salt?: string, answer_key?: string}
+     */
+    private function answerKey(GameSession $session, Question $question, $options): array
+    {
+        if (! $this->instantFeedbackFor($session)) {
+            return [];
+        }
+
+        $correct = collect($options)->first(fn ($o) => (bool) $o->is_correct);
+        if (! $correct) {
+            return [];
+        }
+
+        // Different for every round and question, and unguessable without the app key.
+        $salt = substr(hash_hmac('sha256', $session->id.':'.$question->id, (string) config('app.key')), 0, 16);
+
+        return [
+            'answer_salt' => $salt,
+            'answer_key' => hash('sha256', $salt.':'.$question->id.':'.$correct->id),
+        ];
+    }
+
+    private function instantFeedbackFor(GameSession $session): bool
+    {
+        return match (config('game.instant_feedback', 'all')) {
+            'off' => false,
+            'free' => ! $this->hasStake($session),
+            default => true,
+        };
+    }
+
+    /** True when coins ride on this round: a staked duel, prize room or staked tournament. */
+    private function hasStake(GameSession $session): bool
+    {
+        if ($session->duel_id) {
+            return (int) Duel::whereKey($session->duel_id)->value('stake') > 0;
+        }
+        if ($session->tournament_id) {
+            return (int) Tournament::whereKey($session->tournament_id)->value('stake') > 0
+                || (int) Room::where('tournament_id', $session->tournament_id)->value('stake') > 0;
+        }
+
+        return false;
+    }
 
     /** Picks the next unseen question, shuffles its options and starts its clock. */
     public function issueNext(GameSession $session): bool
