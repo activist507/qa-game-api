@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\QuestionBank;
 use App\Enums\Difficulty;
 use App\Enums\QuestionSource;
 use App\Enums\QuestionStatus;
@@ -21,6 +22,14 @@ class Question extends Model
         'status',
         'fingerprint',
     ];
+
+    /** Played rounds read questions through a cache: any change empties it. */
+    protected static function booted(): void
+    {
+        $flush = fn () => app(QuestionBank::class)->flush();
+        static::saved($flush);
+        static::deleted($flush);
+    }
 
     protected function casts(): array
     {

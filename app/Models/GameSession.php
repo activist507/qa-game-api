@@ -19,6 +19,8 @@ class GameSession extends Model
             'status' => SessionStatus::class,
             'end_reason' => EndReason::class,
             'current_option_order' => 'array',
+            'next_option_order' => 'array',
+            'asked_question_ids' => 'array',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
         ];

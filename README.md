@@ -79,8 +79,9 @@ Every number is in `config/game.php`, so balancing needs no code change.
 
 How it is protected:
 
-- One question at a time, and the response never says which option is right until after answering.
-- The server owns the clock and ignores client time. A 500ms allowance covers network delay.
+- The response never says which option is right until after answering (with instant feedback on, it carries a hash the browser can check a pick against; see `INSTANT_FEEDBACK`).
+- The next question is sent ahead so the browser can show it the instant an answer is tapped (`PREFETCH_NEXT`). Its clock starts when that answer reaches the server.
+- The server owns the clock and ignores client time: each question is timed from when the previous answer arrived to when this one arrives. A 500ms allowance covers network delay.
 - A question can be answered once per round; replays and options from other questions are rejected.
 - Answers faster than 400ms are flagged in `session_answers.flagged` for review.
 - One active round per player, and payout happens exactly once inside a locked transaction.
@@ -92,6 +93,17 @@ Standard Laravel `.env` settings, plus:
 | Variable | Purpose |
 |---|---|
 | `CORS_ALLOWED_ORIGINS` | Addresses allowed to call the API from a browser, comma separated, no trailing slash. Default `http://localhost:5173`. Required in production. |
+| `PREFETCH_NEXT` | Send the next question ahead: `all` (default), `free` (not in staked games) or `off`. |
+| `INSTANT_FEEDBACK` | Let the browser mark a pick right or wrong on the tap: `all` (default), `free` or `off`. Without it, the time gained or lost still waits for the server. |
+| `GAME_CACHE_STORE` | Where questions, category names and "online" marks are cached. Default `file` (local, no database round trip). |
+| `CACHE_LIMITER_STORE` | Where request throttle counters live. Default `file`. |
+| `SANCTUM_TRACK_LAST_USED` | Write the token's `last_used_at` on every request. Default `false` (saves a database write per request). |
+
+### Speed: keep the server next to its database
+
+Each answer makes about 7 database round trips (it used to be about 20). If the API and the database are in different regions, each one crosses that distance, so put them together: for example a Render service in Ohio for a Neon database in `us-east-2`, or move both to Frankfurt to be closer to players in West Africa. Use Neon's pooled connection host (the one with `-pooler` in its name).
+
+To check, open the browser's DevTools, Network tab, click an `answer` request and look at Timing: the `Server-Timing` entry shows the server's total time, the database time and the number of queries.
 
 ## Deploying
 
