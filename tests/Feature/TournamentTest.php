@@ -176,6 +176,20 @@ class TournamentTest extends TestCase
         }
     }
 
+    public function test_the_next_question_sent_ahead_is_the_next_on_the_list(): void
+    {
+        $t = $this->daily();
+        $state = $this->play('ada', $t)->assertCreated()->json('data');
+
+        $this->assertSame($t->question_ids[0], $state['question']['id']);
+        $this->assertSame($t->question_ids[1], $state['next_question']['id']);
+
+        $after = $this->answer('ada', $state['id'])->assertOk()->json('data.session');
+        // Shown exactly as it was sent ahead: same options in the same order.
+        $this->assertSame($state['next_question'], $after['question']);
+        $this->assertSame($t->question_ids[2], $after['next_question']['id']);
+    }
+
     public function test_the_round_is_cut_off_when_the_tournament_ends(): void
     {
         $t = $this->daily();

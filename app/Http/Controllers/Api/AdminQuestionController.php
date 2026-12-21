@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\AdminQuestionResource;
 use App\Models\Question;
 use App\Models\QuestionOption;
+use App\Services\QuestionBank;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -112,6 +113,9 @@ class AdminQuestionController extends Controller
             }
         });
 
+        // The option rows above were changed with plain queries, which fire no model events.
+        app(QuestionBank::class)->flush();
+
         return new AdminQuestionResource($question->fresh(['category', 'options']));
     }
 
@@ -125,6 +129,7 @@ class AdminQuestionController extends Controller
         ]);
 
         $updated = Question::whereIn('id', $data['ids'])->update(['status' => $data['status']]);
+        app(QuestionBank::class)->flush();
 
         return response()->json(['data' => ['updated' => $updated]]);
     }

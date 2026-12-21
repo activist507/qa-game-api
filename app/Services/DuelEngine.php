@@ -277,7 +277,11 @@ class DuelEngine
      */
     public function answer(User $user, Duel $duel, int $questionId, int $optionId): array
     {
-        $result = DB::transaction(function () use ($user, $duel, $questionId, $optionId) {
+        $arrivedMs = $this->games->nowMs();
+
+        // inTurn outside the transaction: an answer that overtook the one before it waits for it
+        // without holding the duel lock that answer needs.
+        $result = $this->games->inTurn(fn () => DB::transaction(function () use ($user, $duel, $questionId, $optionId, $arrivedMs) {
             $this->lock($duel);
             $session = $this->sessionFor($duel, $user);
 
@@ -285,8 +289,8 @@ class DuelEngine
                 throw new GameException('round_over', 'This duel has already ended.', 409);
             }
 
-            return $this->games->answer($session, $questionId, $optionId)['result'];
-        });
+            return $this->games->answer($session, $questionId, $optionId, $arrivedMs)['result'];
+        }));
 
         // No second expiry pass: the answer just ran under the duel lock.
         return ['result' => $result, 'duel' => $this->stateFor($duel, $user, refresh: false)];

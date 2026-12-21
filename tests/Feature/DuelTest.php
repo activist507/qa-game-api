@@ -174,6 +174,21 @@ class DuelTest extends TestCase
         }
     }
 
+    public function test_the_next_question_of_the_shared_list_is_sent_ahead(): void
+    {
+        $id = $this->matched();
+        $ids = Duel::findOrFail($id)->question_ids;
+        $this->startClocks();
+
+        $me = $this->as($this->ada)->getJson("/api/duels/{$id}")->json('data.me');
+        $this->assertSame($ids[0], $me['question']['id']);
+        $this->assertSame($ids[1], $me['next_question']['id']);
+
+        $after = $this->answer($this->ada, $id, true)->assertOk()->json('data.duel.me');
+        $this->assertSame($me['next_question'], $after['question']);
+        $this->assertSame($ids[2], $after['next_question']['id']);
+    }
+
     // ---- playing -------------------------------------------------------
 
     public function test_a_correct_answer_scores_and_banks_time_like_solo(): void

@@ -24,6 +24,10 @@ use Illuminate\Support\Facades\DB;
  */
 class GameEngine
 {
+    public function __construct(private readonly QuestionBank $bank)
+    {
+    }
+
     // ------------------------------------------------------------------
     // Starting and resuming
     // ------------------------------------------------------------------
@@ -73,6 +77,7 @@ class GameEngine
                 // A tournament round can never outlast the tournament.
                 'tournament_id' => $tournament?->id,
                 'deadline_ms' => $tournament ? (int) round($tournament->ends_at->getPreciseTimestamp(3)) : null,
+                'asked_question_ids' => [],
             ]);
 
             if (! $this->issueNext($session)) {
@@ -107,11 +112,20 @@ class GameEngine
     // ------------------------------------------------------------------
 
     /**
+     * Scores one answer. `$arrivedMs` is when the answer reached the server (now, if not given):
+     * the time the player took is measured up to then, and when questions are sent in advance the
+     * next question's clock starts then too, because the player already has it on screen.
+     *
+     * One attempt only. An answer that overtook the one before it throws `out_of_order`; callers
+     * wrap this in inTurn() so it waits for its turn instead.
+     *
      * @return array{result: ?array<string, mixed>, session: array<string, mixed>}
      */
-    public function answer(GameSession $session, int $questionId, int $optionId): array
+    public function answer(GameSession $session, int $questionId, int $optionId, ?int $arrivedMs = null): array
     {
-        return DB::transaction(function () use ($session, $questionId, $optionId) {
+        $arrivedMs ??= $this->nowMs();
+
+        return DB::transaction(function () use ($session, $questionId, $optionId, $arrivedMs) {
             // Lock the round so two quick submissions cannot both be scored.
             $session = GameSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
 
@@ -119,19 +133,23 @@ class GameEngine
                 throw new GameException('round_over', 'This round has already ended.', 409);
             }
             if ((int) $session->current_question_id !== $questionId) {
+                // The question after the current one: its answer got here before the current one's.
+                if ($session->next_question_id && (int) $session->next_question_id === $questionId) {
+                    throw new GameException('out_of_order', 'The answer before this one has not arrived yet.', 409);
+                }
                 throw new GameException('stale_question', 'That is not the current question.', 409);
             }
             if (! in_array($optionId, $session->current_option_order ?? [])) {
                 throw new GameException('invalid_option', 'That option does not belong to this question.', 422);
             }
 
-            if ($session->duel_id && $this->nowMs() < (int) Duel::whereKey($session->duel_id)->value('starts_at_ms')) {
+            if ($session->duel_id && $this->nowMs() < $this->duelInfo((int) $session->duel_id)['starts_at_ms']) {
                 throw new GameException('not_started', 'The duel has not started yet.', 409);
             }
 
-            // The server's clock decides how long the player took.
-            $elapsed = max(0, $this->nowMs() - (int) $session->question_issued_at_ms);
-            $remaining = $this->remainingMs($session); // also honours a duel's hard deadline
+            // The server's clock decides how long the player took: up to when the answer arrived.
+            $elapsed = max(0, $arrivedMs - (int) $session->question_issued_at_ms);
+            $remaining = $this->remainingMs($session, $arrivedMs); // also honours a duel's hard deadline
 
             if ($remaining < -config('game.grace_ms')) {
                 // Time ran out before this answer arrived. It does not count.
@@ -141,10 +159,9 @@ class GameEngine
             }
             $remaining = max(0, $remaining);
 
-            // Two queries (the question and all its options) instead of one per lookup:
-            // every query is a round trip to the database, and that is where the time goes.
-            $question = Question::findOrFail($questionId);
-            $options = QuestionOption::where('question_id', $question->id)->get();
+            // From the cache: no database round trip for the question or its options.
+            [$question, $options] = $this->bank->get($questionId)
+                ?? throw new GameException('broken_question', 'This question no longer exists.', 500);
             $option = $options->firstWhere('id', $optionId)
                 ?? throw new GameException('invalid_option', 'That option does not belong to this question.', 422);
             $correctOption = $options->firstWhere('is_correct', true)
@@ -188,13 +205,14 @@ class GameEngine
                 'flagged' => $elapsed < config('game.min_human_response_ms'),
             ]);
 
+            $session->asked_question_ids = array_values(array_unique([...$this->askedIds($session), $question->id]));
             $session->time_bank_ms = max(0, $newBank);
 
             if ($newBank <= 0) {
                 $this->finish($session, EndReason::TimeUp);
             } elseif ($session->correct_count + $session->wrong_count >= config('game.max_questions')) {
                 $this->finish($session, EndReason::RoundCap);
-            } elseif (! $this->issueNext($session)) {
+            } elseif (! $this->issueNext($session, $arrivedMs)) {
                 $this->finish($session, EndReason::PoolExhausted);
             }
 
@@ -213,6 +231,34 @@ class GameEngine
         });
     }
 
+    /**
+     * Runs an answer attempt, and if it overtook the answer before it (a fast player's answers can
+     * reach the server in either order), tries again until that one has been scored. Gives up with
+     * the `out_of_order` error after `game.out_of_order_wait_ms`, for example when the earlier
+     * answer never arrives. Keep the whole transaction inside `$attempt`, so no lock is held while
+     * waiting.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $attempt
+     * @return T
+     */
+    public function inTurn(callable $attempt): mixed
+    {
+        $giveUpAt = hrtime(true) + (int) config('game.out_of_order_wait_ms', 2000) * 1_000_000;
+
+        while (true) {
+            try {
+                return $attempt();
+            } catch (GameException $e) {
+                if ($e->errorCode !== 'out_of_order' || hrtime(true) >= $giveUpAt) {
+                    throw $e;
+                }
+                usleep(30_000);
+            }
+        }
+    }
+
     public function quit(GameSession $session): GameSession
     {
         return DB::transaction(function () use ($session) {
@@ -228,47 +274,36 @@ class GameEngine
     // ------------------------------------------------------------------
 
     /**
-     * The round as the client sees it. Never contains which option is correct.
+     * The round as the client sees it. Never contains which option is correct (only, when instant
+     * feedback is on, a hash the browser can check a pick against).
      *
      * @return array<string, mixed>
      */
     public function state(GameSession $session): array
     {
         $question = null;
+        $next = null;
 
         // In a duel the question stays hidden until the shared countdown ends.
         $startsIn = $session->duel_id
-            ? max(0, (int) Duel::whereKey($session->duel_id)->value('starts_at_ms') - $this->nowMs())
+            ? max(0, $this->duelInfo((int) $session->duel_id)['starts_at_ms'] - $this->nowMs())
             : null;
 
-        if ($session->status === SessionStatus::Active && $session->current_question_id && ! $startsIn) {
-            // Right after an answer the next question is already in hand: reuse it.
-            if (isset($this->issued[$session]) && (int) $this->issued[$session][0]->id === (int) $session->current_question_id) {
-                [$q, $loaded] = $this->issued[$session];
-                $options = $loaded->keyBy('id');
-            } else {
-                $q = Question::findOrFail($session->current_question_id);
-                $options = QuestionOption::whereIn('id', $session->current_option_order)->get()->keyBy('id');
-            }
-
-            $question = [
-                'id' => $q->id,
-                'body' => $q->body,
-                'difficulty' => $q->difficulty->value,
-                'options' => collect($session->current_option_order)
-                    ->map(fn ($id) => ['id' => (int) $id, 'body' => $options[$id]->body])
-                    ->values()
-                    ->all(),
-            ] + $this->answerKey($session, $q, $options);
-        }
-
         $active = $session->status === SessionStatus::Active;
+
+        if ($active && $session->current_question_id && ! $startsIn) {
+            $question = $this->present($session, (int) $session->current_question_id, $session->current_option_order ?? []);
+
+            if ($session->next_question_id && $this->prefetchFor($session)) {
+                $next = $this->present($session, (int) $session->next_question_id, $session->next_option_order ?? []);
+            }
+        }
 
         return [
             'id' => $session->id,
             'status' => $session->status->value,
             'end_reason' => $session->end_reason?->value,
-            'category' => Cache::remember('category-slug:'.$session->category_id, 3600, fn () => Category::whereKey($session->category_id)->value('slug')),
+            'category' => $this->cache()->remember('category-slug:'.$session->category_id, 3600, fn () => Category::whereKey($session->category_id)->value('slug')),
             'score' => (int) $session->score,
             'streak' => (int) $session->streak,
             'best_streak' => (int) $session->best_streak,
@@ -276,9 +311,17 @@ class GameEngine
             'correct_count' => (int) $session->correct_count,
             'wrong_count' => (int) $session->wrong_count,
             'time_remaining_ms' => $active ? max(0, $this->remainingMs($session)) : 0,
+            // How long the current question has been on the clock. With time_remaining_ms this gives
+            // the bank when its clock started, so a browser that showed it early can count from there.
+            'question_elapsed_ms' => $active && $session->question_issued_at_ms ? max(0, $this->nowMs() - (int) $session->question_issued_at_ms) : 0,
             'question' => $question,
+            // The question after this one, for showing the moment an answer is tapped. Null when
+            // config('game.prefetch') keeps it back, or there is none.
+            'next_question' => $next,
             'xp_awarded' => (int) $session->xp_awarded,
             'points_awarded' => (int) $session->points_awarded,
+            // The scoring rules, so the browser can show the result of a tap before the server confirms it.
+            'rules' => $this->rules(),
         ] + ($session->duel_id ? ['duel_id' => (int) $session->duel_id, 'starts_in_ms' => $startsIn] : [])
           + ($session->tournament_id ? ['tournament_id' => (int) $session->tournament_id] : [])
           // On the results screen, a prize-room round links back to its room instead of a tournament page.
@@ -288,6 +331,47 @@ class GameEngine
     // ------------------------------------------------------------------
     // Internals
     // ------------------------------------------------------------------
+
+    /**
+     * One question as the player sees it: options in their shuffled order, no correct flag.
+     *
+     * @param  array<int, int|string>  $order
+     * @return array<string, mixed>|null
+     */
+    private function present(GameSession $session, int $questionId, array $order): ?array
+    {
+        $found = $this->bank->get($questionId);
+        if (! $found) {
+            return null;
+        }
+        [$q, $loaded] = $found;
+        $options = $loaded->keyBy('id');
+
+        return [
+            'id' => $q->id,
+            'body' => $q->body,
+            'difficulty' => $q->difficulty->value,
+            'options' => collect($order)
+                ->filter(fn ($id) => isset($options[(int) $id]))
+                ->map(fn ($id) => ['id' => (int) $id, 'body' => $options[(int) $id]->body])
+                ->values()
+                ->all(),
+        ] + $this->answerKey($session, $q, $loaded);
+    }
+
+    /** @return array<string, mixed> */
+    private function rules(): array
+    {
+        return [
+            'max_bank_ms' => (int) config('game.max_bank_ms'),
+            'bonus_ms' => array_map('intval', config('game.bonus_ms')),
+            'penalty_ms' => (int) config('game.penalty_ms'),
+            'points' => array_map('intval', config('game.points')),
+            'combo_step' => (int) config('game.combo_step'),
+            'max_multiplier' => (int) config('game.max_multiplier'),
+            'sudden_death_ms' => (int) config('game.sudden_death_ms'),
+        ];
+    }
 
     /**
      * Lets the browser mark a pick right or wrong the moment it is tapped, without waiting for
@@ -323,129 +407,182 @@ class GameEngine
 
     private function instantFeedbackFor(GameSession $session): bool
     {
-        return match (config('game.instant_feedback', 'all')) {
-            'off' => false,
+        return $this->allowedFor($session, config('game.instant_feedback', 'all'));
+    }
+
+    /** Whether the next question is sent in advance in this round. */
+    private function prefetchFor(GameSession $session): bool
+    {
+        return $this->allowedFor($session, config('game.prefetch', 'all'));
+    }
+
+    /** Reads an 'all' / 'free' / 'off' setting for this round. */
+    private function allowedFor(GameSession $session, mixed $setting): bool
+    {
+        return match ($setting) {
+            'off', false => false,
             'free' => ! $this->hasStake($session),
             default => true,
         };
     }
 
+    /** @var array<int, bool> */
+    private array $stakes = [];
+
     /** True when coins ride on this round: a staked duel, prize room or staked tournament. */
     private function hasStake(GameSession $session): bool
     {
-        if ($session->duel_id) {
-            return (int) Duel::whereKey($session->duel_id)->value('stake') > 0;
-        }
-        if ($session->tournament_id) {
-            return (int) Tournament::whereKey($session->tournament_id)->value('stake') > 0
-                || (int) Room::where('tournament_id', $session->tournament_id)->value('stake') > 0;
-        }
-
-        return false;
-    }
-
-    /** Picks the next unseen question, shuffles its options and starts its clock. */
-    public function issueNext(GameSession $session): bool
-    {
-        if ($session->duel_id) {
-            return $this->issueNextInDuel($session);
-        }
-        if ($session->tournament_id) {
-            return $this->issueNextInTournament($session);
-        }
-
-        $asked = SessionAnswer::where('game_session_id', $session->id)->pluck('question_id');
-
-        foreach ($this->difficultyPreference((int) $session->correct_count) as $difficulty) {
-            $question = Question::published()
-                ->where('category_id', $session->category_id)
-                ->where('difficulty', $difficulty)
-                ->whereNotIn('id', $asked)
-                ->inRandomOrder()
-                ->first();
-
-            if (! $question) {
-                continue;
+        return $this->stakes[(int) $session->id] ??= (function () use ($session) {
+            if ($session->duel_id) {
+                return $this->duelInfo((int) $session->duel_id)['stake'] > 0;
+            }
+            if ($session->tournament_id) {
+                return (int) Tournament::whereKey($session->tournament_id)->value('stake') > 0
+                    || (int) Room::where('tournament_id', $session->tournament_id)->value('stake') > 0;
             }
 
-            $options = QuestionOption::where('question_id', $question->id)->get();
-            $this->setIssued($session, $question, $options);
-
-            $order = $options->pluck('id')->map(fn ($id) => (int) $id)->all();
-            shuffle($order);
-
-            $session->current_question_id = $question->id;
-            $session->current_option_order = $order;
-            $session->question_issued_at_ms = $this->nowMs();
-            $session->save();
-
-            return true;
-        }
-
-        return false;
+            return false;
+        })();
     }
 
     /**
-     * Remembers the question just issued, with its options, on the session object (not in the
-     * database), so building the response does not fetch the same rows a second time.
-     *
-     * @param  \Illuminate\Support\Collection<int, QuestionOption>  $options
+     * Moves the round on to its next question: the one already sent ahead when there is one, or a
+     * fresh pick. When questions are sent ahead, it also picks the one after, and the new question's
+     * clock starts at `$startMs` (when the answer arrived: the player already has it on screen).
+     * Otherwise its clock starts now, as the reply leaves.
      */
-    private function setIssued(GameSession $session, Question $question, $options): void
+    public function issueNext(GameSession $session, ?int $startMs = null): bool
     {
-        $this->issued ??= new \WeakMap();
-        $this->issued[$session] = [$question, $options];
-    }
-
-    /** @var \WeakMap<GameSession, array{0: Question, 1: \Illuminate\Support\Collection}>|null */
-    private ?\WeakMap $issued = null;
-
-    /** In a tournament everyone gets the same list: the Nth answer unlocks the Nth question. */
-    private function issueNextInTournament(GameSession $session): bool
-    {
-        $ids = Tournament::findOrFail($session->tournament_id)->question_ids;
+        $prefetch = $this->prefetchFor($session);
+        $list = $this->fixedList($session);
         $index = (int) $session->correct_count + (int) $session->wrong_count;
 
-        if (! isset($ids[$index])) {
-            return false;
+        // The current question: the Nth of a fixed list, or for solo rounds the one sent ahead.
+        $currentId = null;
+        $order = null;
+        if ($list !== null) {
+            $currentId = $list[$index] ?? null;
+            if ($currentId !== null && (int) $session->next_question_id === (int) $currentId) {
+                $order = $session->next_option_order; // keep the order the player already saw
+            }
+        } elseif ($session->next_question_id && $this->bank->get((int) $session->next_question_id)) {
+            $currentId = (int) $session->next_question_id;
+            $order = $session->next_option_order;
         }
 
-        $options = QuestionOption::where('question_id', $ids[$index])->get();
-        $this->setIssued($session, Question::findOrFail($ids[$index]), $options);
-        $order = $options->pluck('id')->map(fn ($id) => (int) $id)->all();
-        shuffle($order);
+        $asked = $list === null ? $this->askedIds($session) : [];
+        if ($currentId === null && $list === null) {
+            $currentId = $this->pickSolo($session, $asked);
+        }
+        if ($currentId === null || ! $this->bank->get((int) $currentId)) {
+            return false;
+        }
+        $order ??= $this->shuffledOptions((int) $currentId);
 
-        $session->current_question_id = $ids[$index];
+        // The question after it, to send ahead.
+        $nextId = null;
+        if ($prefetch) {
+            $nextId = $list !== null
+                ? ($list[$index + 1] ?? null)
+                // Shown after the current question is answered. Its difficulty assumes that answer is
+                // right, which keeps the ramp on schedule; a miss right at a step just brings it one
+                // question early.
+                : $this->pickSolo($session, [...$asked, (int) $currentId], (int) $session->correct_count + 1);
+        }
+
+        $session->current_question_id = (int) $currentId;
         $session->current_option_order = $order;
-        $session->question_issued_at_ms = $this->nowMs();
+        $session->next_question_id = $nextId !== null ? (int) $nextId : null;
+        $session->next_option_order = $nextId !== null ? $this->shuffledOptions((int) $nextId) : null;
+
+        $issuedAt = $prefetch && $startMs !== null ? $startMs : $this->nowMs();
+        if ($session->duel_id) {
+            // The first question's clock starts when the countdown ends, not when it was issued.
+            $issuedAt = max($issuedAt, $this->duelInfo((int) $session->duel_id)['starts_at_ms']);
+        }
+        $session->question_issued_at_ms = $issuedAt;
         $session->save();
 
         return true;
     }
 
-    /** In a duel the questions are fixed: the Nth answer unlocks the Nth question of the shared list. */
-    private function issueNextInDuel(GameSession $session): bool
+    /** A random unused question for a solo round, at the difficulty its progress calls for. */
+    private function pickSolo(GameSession $session, array $exclude, ?int $correctCount = null): ?int
     {
-        $duel = Duel::findOrFail($session->duel_id);
-        $ids = $duel->question_ids;
-        $index = (int) $session->correct_count + (int) $session->wrong_count;
+        $exclude = array_map('intval', $exclude);
 
-        if (! isset($ids[$index])) {
-            return false;
+        foreach ($this->difficultyPreference($correctCount ?? (int) $session->correct_count) as $difficulty) {
+            $ids = array_values(array_diff($this->bank->publishedIds((int) $session->category_id, $difficulty), $exclude));
+
+            while ($ids) {
+                $i = array_rand($ids);
+                if ($this->bank->get($ids[$i])) {
+                    return $ids[$i];
+                }
+                array_splice($ids, $i, 1); // deleted since the list was cached
+            }
         }
 
-        $options = QuestionOption::where('question_id', $ids[$index])->get();
-        $this->setIssued($session, Question::findOrFail($ids[$index]), $options);
-        $order = $options->pluck('id')->map(fn ($id) => (int) $id)->all();
+        return null;
+    }
+
+    /** @return array<int, int> option ids of a question in a fresh random order */
+    private function shuffledOptions(int $questionId): array
+    {
+        $order = $this->bank->get($questionId)[1]->pluck('id')->map(fn ($id) => (int) $id)->all();
         shuffle($order); // each player sees their own option order
 
-        $session->current_question_id = $ids[$index];
-        $session->current_option_order = $order;
-        // The first question's clock starts when the countdown ends, not when it was issued.
-        $session->question_issued_at_ms = max($this->nowMs(), (int) $duel->starts_at_ms);
-        $session->save();
+        return $order;
+    }
 
-        return true;
+    /**
+     * The question list everyone shares in a duel or tournament (the Nth answer unlocks the Nth
+     * question), or null for a solo round.
+     *
+     * @return array<int, int>|null
+     */
+    private function fixedList(GameSession $session): ?array
+    {
+        if ($session->duel_id) {
+            return $this->duelInfo((int) $session->duel_id)['ids'];
+        }
+        if ($session->tournament_id) {
+            return $this->tournamentIds[(int) $session->tournament_id] ??= array_map('intval', Tournament::findOrFail($session->tournament_id)->question_ids ?? []);
+        }
+
+        return null;
+    }
+
+    /** @var array<int, array<int, int>> */
+    private array $tournamentIds = [];
+
+    /** @var array<int, array{ids: array<int, int>, starts_at_ms: int, stake: int}> */
+    private array $duels = [];
+
+    /**
+     * A duel's fixed details, read once per request. They never change after the duel is made.
+     *
+     * @return array{ids: array<int, int>, starts_at_ms: int, stake: int}
+     */
+    private function duelInfo(int $duelId): array
+    {
+        return $this->duels[$duelId] ??= (function () use ($duelId) {
+            $duel = Duel::findOrFail($duelId);
+
+            return [
+                'ids' => array_map('intval', $duel->question_ids ?? []),
+                'starts_at_ms' => (int) $duel->starts_at_ms,
+                'stake' => (int) $duel->stake,
+            ];
+        })();
+    }
+
+    /** @return array<int, int> questions already answered in this round */
+    private function askedIds(GameSession $session): array
+    {
+        // Rounds started before asked_question_ids existed have no list: read the answers instead.
+        return $session->asked_question_ids
+            ?? SessionAnswer::where('game_session_id', $session->id)->pluck('question_id')->map(fn ($id) => (int) $id)->all();
     }
 
     /**
@@ -469,6 +606,11 @@ class GameEngine
         };
     }
 
+    private function cache(): \Illuminate\Contracts\Cache\Repository
+    {
+        return Cache::store(config('game.cache_store'));
+    }
+
     /** Closes a round and pays out. Safe to call twice: it only ever pays once. */
     public function finish(GameSession $session, EndReason $reason): void
     {
@@ -487,6 +629,8 @@ class GameEngine
         $session->finished_at = now();
         $session->current_question_id = null;
         $session->current_option_order = null;
+        $session->next_question_id = null;
+        $session->next_option_order = null;
         $session->question_issued_at_ms = null;
         $session->xp_awarded = $xp;
         $session->points_awarded = $points;
@@ -522,10 +666,10 @@ class GameEngine
         return min(config('game.max_multiplier'), 1 + intdiv($streak, config('game.combo_step')));
     }
 
-    /** Milliseconds left on the player's clock. Before a duel starts this is the full bank. */
-    public function remainingMs(GameSession $session): int
+    /** Milliseconds left on the player's clock (now, or at `$at`). Before a duel starts this is the full bank. */
+    public function remainingMs(GameSession $session, ?int $at = null): int
     {
-        $now = $this->nowMs();
+        $now = $at ?? $this->nowMs();
         $remaining = (int) $session->time_bank_ms - max(0, $now - (int) $session->question_issued_at_ms);
 
         if ($session->deadline_ms) {

@@ -54,6 +54,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Last Used Timestamp
+    |--------------------------------------------------------------------------
+    |
+    | Sanctum normally writes the token's last_used_at on every request: one more
+    | database round trip for every answer a player taps. Nothing in this app reads
+    | it (SlideSession keeps players signed in), so it is off unless turned on.
+    |
+    */
+
+    'last_used_at' => (bool) env('SANCTUM_TRACK_LAST_USED', false),
+
+    /*
+    |--------------------------------------------------------------------------
     | Token Prefix
     |--------------------------------------------------------------------------
     |

@@ -19,7 +19,8 @@ class TrackPresence
     {
         $user = $request->user();
 
-        if ($user && Cache::add('seen:'.$user->id, 1, 60)) {
+        // Local cache (config game.cache_store): checking it costs no database round trip.
+        if ($user && Cache::store(config('game.cache_store'))->add('seen:'.$user->id, 1, 60)) {
             // toBase(): a plain column update, so updated_at is not touched.
             User::whereKey($user->id)->toBase()->update(['last_seen_at' => now()]);
         }
