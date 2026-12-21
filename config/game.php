@@ -88,6 +88,21 @@ return [
     // 'off'  = always wait for the server.
     'instant_feedback' => env('INSTANT_FEEDBACK', 'all'),
 
+    // Next question in advance: every answer's reply also carries the question after the current one,
+    // so the browser shows it the instant an answer is tapped instead of waiting for the server.
+    // That question's clock starts when the answer reaches the server, so the trip back is not
+    // charged to the player. Same choices as instant_feedback: 'all', 'free' or 'off'. ('free' and
+    // 'off' let a staked round's next question be read only once it is on screen.)
+    'prefetch' => env('PREFETCH_NEXT', 'all'),
+
+    // Answers can overtake each other on the way to the server when a player taps fast. One that
+    // arrives before the answer it follows waits up to this long for it instead of being refused.
+    'out_of_order_wait_ms' => 2_000,
+
+    // Where questions, the "players online" marks and the category names are cached. Local files by
+    // default: the database cache store costs a database round trip per read.
+    'cache_store' => env('GAME_CACHE_STORE', 'file'),
+
     // Answers faster than this are flagged for review (not rejected).
     'min_human_response_ms' => 400,
 

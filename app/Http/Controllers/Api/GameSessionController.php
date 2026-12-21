@@ -41,6 +41,10 @@ class GameSessionController extends Controller
 
     public function answer(Request $request, GameSession $session): JsonResponse
     {
+        // Noted first: the player is timed up to the moment the answer got here, not however long
+        // it then waits for the database.
+        $arrivedMs = $this->engine->nowMs();
+
         $this->authorizeOwner($request, $session);
 
         $data = $request->validate([
@@ -49,7 +53,7 @@ class GameSessionController extends Controller
         ]);
 
         return response()->json([
-            'data' => $this->engine->answer($session, (int) $data['question_id'], (int) $data['option_id']),
+            'data' => $this->engine->inTurn(fn () => $this->engine->answer($session, (int) $data['question_id'], (int) $data['option_id'], $arrivedMs)),
         ]);
     }
 
