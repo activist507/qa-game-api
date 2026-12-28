@@ -15,7 +15,7 @@ Players pick a category and race a **time bank**: each right answer adds time an
 composer install
 cp .env.example .env
 php artisan key:generate
-php artisan migrate --seed       # tables, 3 categories, 15 starter questions
+php artisan migrate --seed       # tables, 4 categories, 15 starter questions and 40 history questions
 php artisan serve                # http://localhost:8000
 ```
 
@@ -41,7 +41,7 @@ php artisan questions:import opentdb.json --category=general-knowledge --source=
 - Duplicate questions are skipped, and bad rows are reported without stopping the rest.
 - Drafts and rejected questions are never served. Only published ones are.
 
-Put your question files in `database/question-bank/` and import them from there. Category must be one of `general-knowledge`, `crypto` or `football`, and difficulty one of `easy`, `medium` or `hard`.
+Put your question files in `database/question-bank/` and import them from there. Category must be one of `general-knowledge`, `crypto`, `football` or `history`, and difficulty one of `easy`, `medium` or `hard`.
 
 Questions imported from Open Trivia DB are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Credit them somewhere players can see, and keep them tagged `import` (the importer does this) so they can be told apart from your own.
 
@@ -55,6 +55,7 @@ Send the token as `Authorization: Bearer <token>`. Errors are JSON: validation f
 | `POST /api/auth/login` | none (10 per minute) | Returns a token |
 | `POST /api/auth/logout` | token | Revoke the current token |
 | `GET /api/me` | token | Current player: xp, level, points, is_admin |
+| `PATCH /api/me` | token (10 per minute) | Change your `username`: 3 to 20 letters, numbers, `-` or `_`, saved in lowercase |
 | `GET /api/categories` | none | Categories with live question counts |
 | `POST /api/sessions/start` | token | Begin a round in a category |
 | `GET /api/sessions/active` | token | Resume the round in progress, or `null` |
@@ -116,13 +117,15 @@ php artisan migrate --force
 
 Set `APP_ENV=production`, `APP_DEBUG=false`, a real `APP_KEY`, the database settings, and `CORS_ALLOWED_ORIGINS` to the web app's address.
 
-**Seed carefully.** `php artisan migrate --seed` also loads 15 starter questions meant for development. In production, create only the categories:
+**Seed carefully.** `php artisan migrate --seed` also loads starter questions. In production, create only the categories:
 
 ```bash
 php artisan db:seed --class=CategorySeeder --force
 ```
 
 then import and approve your real questions.
+
+**History** adds itself: on a database that already has categories, `php artisan migrate --force` creates the category and publishes its 40 questions.
 
 ## 1v1 duels
 

@@ -72,7 +72,10 @@ class WalletAuthController extends Controller
             $current->wallet_address = $address;
             $current->is_guest = false;
             $current->name = $this->shortAddress($address);
-            $current->username = $this->freeUsername(strtolower(substr($address, 0, 4)));
+            // A name the player picked comes with them; only a generated one is replaced.
+            if (! $current->username || preg_match('/^guest_[a-z0-9]{5}$/', $current->username)) {
+                $current->username = $this->freeUsername(strtolower(substr($address, 0, 4)));
+            }
             $current->save();
             $user = $current;
             app(ReferralService::class)->attach($user, $referralCode);

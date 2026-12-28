@@ -22,4 +22,7 @@ php artisan config:cache
 php artisan route:cache
 php artisan migrate --force
 
+# The commands above run as root and can leave cache or log files that Apache (www-data) could not write to.
+chown -R www-data:www-data storage bootstrap/cache
+
 exec apache2-foreground

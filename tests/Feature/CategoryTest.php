@@ -14,15 +14,16 @@ class CategoryTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_lists_the_three_launch_categories(): void
+    public function test_lists_every_category(): void
     {
         $this->seed(CategorySeeder::class);
 
         $this->getJson('/api/categories')
             ->assertOk()
-            ->assertJsonCount(3, 'data')
+            ->assertJsonCount(4, 'data')
             ->assertJsonFragment(['slug' => 'crypto'])
             ->assertJsonFragment(['slug' => 'football'])
+            ->assertJsonFragment(['slug' => 'history'])
             ->assertJsonFragment(['slug' => 'general-knowledge']);
     }
 
@@ -33,7 +34,7 @@ class CategoryTest extends TestCase
 
         $this->getJson('/api/categories')
             ->assertOk()
-            ->assertJsonCount(2, 'data')
+            ->assertJsonCount(3, 'data')
             ->assertJsonMissing(['slug' => 'crypto']);
     }
 

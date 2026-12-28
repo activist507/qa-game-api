@@ -13,6 +13,7 @@ class CategorySeeder extends Seeder
             ['slug' => 'general-knowledge', 'name' => 'General Knowledge', 'icon' => 'globe', 'description' => 'Geography, science, history and everyday facts.'],
             ['slug' => 'crypto', 'name' => 'Crypto', 'icon' => 'bitcoin', 'description' => 'Blockchain, coins and how it all works.'],
             ['slug' => 'football', 'name' => 'Football', 'icon' => 'football', 'description' => 'Clubs, players, tournaments and records.'],
+            ['slug' => 'history', 'name' => 'History', 'icon' => 'landmark', 'description' => 'Empires, leaders, wars and turning points.'],
         ];
 
         foreach ($categories as $category) {

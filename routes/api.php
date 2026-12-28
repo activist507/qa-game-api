@@ -57,6 +57,7 @@ Route::post('contact', [ContactController::class, 'store'])->middleware('throttl
 
 Route::middleware([ServerTiming::class, 'auth:sanctum', SlideSession::class, TrackPresence::class])->group(function () {
     Route::get('me', [AuthController::class, 'me']);
+    Route::patch('me', [AccountController::class, 'updateProfile'])->middleware('throttle:10,1');
 
     Route::prefix('leaderboard')->middleware('throttle:60,1')->group(function () {
         Route::get('/', [LeaderboardController::class, 'index']);
