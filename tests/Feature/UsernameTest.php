@@ -24,6 +24,30 @@ class UsernameTest extends TestCase
         $this->assertDatabaseHas('users', ['id' => $guest->json('user.id'), 'username' => 'ada_obi']);
     }
 
+    public function test_ordinary_browsing_does_not_use_up_the_rename_limit(): void
+    {
+        Sanctum::actingAs(User::factory()->create());
+
+        for ($i = 0; $i < 15; $i++) {
+            $this->getJson('/api/settings')->assertOk();
+        }
+        $this->patchJson('/api/me', ['username' => 'ada'])->assertOk();
+
+        for ($i = 0; $i < 9; $i++) {
+            $this->patchJson('/api/me', ['username' => 'ada'])->assertOk();
+        }
+        $this->patchJson('/api/me', ['username' => 'ada'])->assertTooManyRequests(); // renames still have their own limit
+    }
+
+    public function test_the_home_page_does_not_use_up_the_contact_form_limit(): void
+    {
+        for ($i = 0; $i < 10; $i++) {
+            $this->getJson('/api/stats')->assertOk();
+        }
+
+        $this->postJson('/api/contact', [])->assertUnprocessable(); // refused for being empty, not for too many tries
+    }
+
     public function test_signing_in_is_required(): void
     {
         $this->patchJson('/api/me', ['username' => 'ada'])->assertUnauthorized();

@@ -39,9 +39,9 @@ Route::prefix('auth')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware([PasswordAuthEnabled::class, 'throttle:10,1']);
     Route::post('logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 
-    Route::post('forgot-password', [AccountController::class, 'forgotPassword'])->middleware('throttle:5,1');
-    Route::post('reset-password', [AccountController::class, 'resetPassword'])->middleware('throttle:10,1');
-    Route::post('email/resend', [AccountController::class, 'resendVerification'])->middleware(['auth:sanctum', 'throttle:3,1']);
+    Route::post('forgot-password', [AccountController::class, 'forgotPassword'])->middleware('throttle:5,1,forgot');
+    Route::post('reset-password', [AccountController::class, 'resetPassword'])->middleware('throttle:10,1,reset');
+    Route::post('email/resend', [AccountController::class, 'resendVerification'])->middleware(['auth:sanctum', 'throttle:3,1,resend']);
     // The link in the confirmation email. Signed, so it cannot be forged; the name is what Laravel's email uses.
     Route::get('verify-email/{id}/{hash}', [AccountController::class, 'verifyEmail'])
         ->middleware(['signed', 'throttle:20,1'])
@@ -53,11 +53,12 @@ Route::get('categories', [CategoryController::class, 'index']);
 
 // Public pages: the live numbers on the home page and the contact form.
 Route::get('stats', [PublicStatsController::class, 'index'])->middleware('throttle:60,1');
-Route::post('contact', [ContactController::class, 'store'])->middleware('throttle:5,1');
+Route::post('contact', [ContactController::class, 'store'])->middleware('throttle:5,1,contact');
 
 Route::middleware([ServerTiming::class, 'auth:sanctum', SlideSession::class, TrackPresence::class])->group(function () {
     Route::get('me', [AuthController::class, 'me']);
-    Route::patch('me', [AccountController::class, 'updateProfile'])->middleware('throttle:10,1');
+    // The third value gives a limit its own counter. Without it, every limit for a player shares one.
+    Route::patch('me', [AccountController::class, 'updateProfile'])->middleware('throttle:10,1,rename');
 
     Route::prefix('leaderboard')->middleware('throttle:60,1')->group(function () {
         Route::get('/', [LeaderboardController::class, 'index']);
